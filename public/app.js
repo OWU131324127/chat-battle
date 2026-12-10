@@ -5,6 +5,7 @@ let rankings = [];
 let aiEnabled = false;
 let busy = false;
 let toastTimer = null;
+let impactTurn = null;
 
 const roundNames = ['生意気な弟', '厳しいお母さん', '厳格なお父さん', 'じいちゃん＆ばあちゃん'];
 const playerIcons = [
@@ -66,6 +67,7 @@ async function init() {
 
 function renderHome() {
   battle = null;
+  impactTurn = null;
   app.innerHTML = '<div class="site-shell">' +
     '<header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a>' +
     '<span class="mode-pill ' + (aiEnabled ? 'mode-ai' : 'mode-demo') + '"><i></i>' + (aiEnabled ? 'AI READY' : 'DEMO MODE') + '</span></header>' +
@@ -136,8 +138,10 @@ function renderBattle() {
     return '<div class="progress-step ' + (done ? 'done' : current ? 'current' : '') + '"><span>' +
       (done ? '✓' : '0' + (index + 1)) + '</span><b>' + escapeHtml(name) + '</b></div>';
   }).join('<span class="progress-connector"></span>');
-  const opponentCards = battle.phaseCharacters.map((character) => opponentCard(character, currentExchange)).join('');
+  const animateImpact = impactTurn !== null && currentExchange && currentExchange.turn === impactTurn;
+  const opponentCards = battle.phaseCharacters.map((character) => opponentCard(character, currentExchange, animateImpact)).join('');
   const log = battle.history.map((entry, index) => exchangeMarkup(entry, index === battle.history.length - 1)).join('');
+  const opening = battle.phaseTurns === 0 ? openingMarkup(battle.phaseCharacters) : '';
   const recentHint = currentExchange
     ? '<div class="hint-tags">' + currentExchange.hints.map((hint) => '<span class="hint-tag ' + hintTone(hint.text) + '"><b>' + escapeHtml(hint.name) + '</b> ' + escapeHtml(hint.text) + '</span>').join('') + '</div>'
     : '<p class="observation-text">' + battle.phaseCharacters.map((character) => escapeHtml(character.openingHint)).join('　·　') + '</p>';
@@ -145,14 +149,15 @@ function renderBattle() {
   app.innerHTML = '<div class="site-shell battle-shell"><header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a><div class="battle-top-meta"><span class="score-chip">SCORE <b>' + battle.score + '</b></span><button class="quiet-button" id="quit-button" type="button">あきらめる</button></div></header>' +
     '<main class="battle-layout"><nav class="round-track" aria-label="対戦進行">' + phaseProgress + '</nav>' +
     '<section class="battle-heading"><div><p class="card-kicker">' + escapeHtml(battle.phaseTitle) + ' <span class="heading-dot">●</span> TURN ' + (battle.phaseTurns + 1) + '</p><h1>' + escapeHtml(battle.phaseCharacters.length > 1 ? '祖父母タッグ' : battle.phaseCharacters[0].name + '戦') + '</h1></div><div class="turn-counter"><b>' + String(battle.phaseTurns + 1).padStart(2, '0') + '</b><span>/ ' + String(battle.turnLimit).padStart(2, '0') + ' TURN</span></div></section>' +
-    transitionNotice + '<section class="combat-board ' + (battle.phaseCharacters.length > 1 ? 'duo-battle' : '') + '"><div class="player-card"><div class="combat-label"><span>YOU</span><b>' + escapeHtml(battle.nickname) + '</b></div><div class="player-avatar">' + playerPortrait('portrait-image', selectedIcon(battle.playerIcon || playerIcons[0].id).label, battle.playerIcon || playerIcons[0].id) + '</div><div class="hp-line"><span>MENTAL HP</span><strong>' + battle.playerHp + '<small> / ' + battle.playerMaxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill player-hp" style="width:' + percent(battle.playerHp, battle.playerMaxHp) + '%"></div></div>' + (currentExchange && currentExchange.damageTaken ? '<span class="damage-number received">−' + currentExchange.damageTaken + '</span>' : '') + '</div>' +
+    transitionNotice + '<section class="combat-board ' + (battle.phaseCharacters.length > 1 ? 'duo-battle' : '') + '"><div class="player-card ' + (animateImpact && currentExchange.damageTaken ? 'hit-player' : '') + '"><div class="combat-label"><span>YOU</span><b>' + escapeHtml(battle.nickname) + '</b></div><div class="player-avatar">' + playerPortrait('portrait-image', selectedIcon(battle.playerIcon || playerIcons[0].id).label, battle.playerIcon || playerIcons[0].id) + '</div><div class="hp-line"><span>MENTAL HP</span><strong>' + battle.playerHp + '<small> / ' + battle.playerMaxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill player-hp" style="width:' + percent(battle.playerHp, battle.playerMaxHp) + '%"></div></div>' + (animateImpact && currentExchange.damageTaken ? '<span class="damage-number received">−' + currentExchange.damageTaken + '</span>' : '') + '</div>' +
     '<div class="vs-mark"><span>VS</span></div><div class="opponent-area ' + (battle.phaseCharacters.length > 1 ? 'duo-area' : '') + '">' + opponentCards + '</div></section>' +
     '<section class="intel-panel"><div class="intel-icon">⌕</div><div class="intel-copy"><div class="intel-title">OBSERVATION <span>弱点の手がかり</span></div>' + recentHint + '</div></section>' +
-    '<section class="exchange-panel"><div class="exchange-header"><span>RECENT EXCHANGE</span><details><summary>過去ログ ' + battle.history.length + '</summary><div class="history-drawer">' + log + '</div></details></div>' +
-    (battle.history.length ? '<div class="exchange-log">' + log + '</div>' : '<div class="empty-log"><span>✦</span><p>ひと言で、流れを変えよう。</p></div>') +
+    '<section class="exchange-panel"><div class="exchange-header"><span>RECENT EXCHANGE</span><details><summary>過去ログ ' + battle.history.length + '</summary><div class="history-drawer">' + log + '</div></details></div>' + opening +
+    (battle.history.length ? '<div class="exchange-log">' + log + '</div>' : (opening ? '' : '<div class="empty-log"><span>✦</span><p>ひと言で、流れを変えよう。</p></div>')) +
     (currentExchange ? '<div class="judge-row"><span class="judge-burst">✦</span><span>' + escapeHtml(currentExchange.judgeComment) + '</span>' + (currentExchange.notice ? '<b class="round-notice">' + escapeHtml(currentExchange.notice) + '</b>' : '') + '</div>' : '') + '</section>' +
     '<form id="turn-form" class="input-dock"><label class="sr-only" for="player-line">あなたのセリフ</label><textarea id="player-line" maxlength="100" rows="1" placeholder="短いひと言で切り返そう…" ' + (busy ? 'disabled' : '') + '></textarea><div class="input-controls"><span id="char-count">0 / 100</span><button class="send-button" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? '判定中…' : '送信 <span>↗</span>') + '</button></div></form>' +
     '<p class="battle-footnote">入力は相手ごとに分析されます。HPとダメージはゲーム側で判定。</p></main></div>';
+  impactTurn = null;
 
   document.querySelector('#turn-form').addEventListener('submit', sendTurn);
   document.querySelector('#quit-button').addEventListener('click', () => {
@@ -176,11 +181,18 @@ function renderBattle() {
   }
 }
 
-function opponentCard(character, exchange) {
+function opponentCard(character, exchange, animateImpact = false) {
   const currentHit = exchange && exchange.damageDealt.find((hit) => hit.id === character.id);
   const role = characterRoles[character.id] || '対戦相手';
   const finalBoss = character.id === 'grandfather' || character.id === 'grandmother';
-  return '<article class="opponent-card ' + (character.defeated ? 'defeated' : '') + '"><div class="combat-label"><span>OPPONENT</span><b>' + escapeHtml(character.name) + '</b></div><div class="opponent-avatar"><img class="portrait-image" src="/characters/' + character.id + '.svg" alt="' + escapeHtml(character.name) + '">' + (character.defeated ? '<i>DOWN</i>' : '') + '</div><div class="character-role ' + (finalBoss ? 'final-boss-role' : '') + '"><span>' + (finalBoss ? 'FINAL BOSS' : 'ROLE') + '</span><b>' + escapeHtml(role) + '</b></div><div class="hp-line"><span>MENTAL HP</span><strong>' + character.hp + '<small> / ' + character.maxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill enemy-hp" style="width:' + percent(character.hp, character.maxHp) + '%"></div></div>' + (currentHit && currentHit.amount ? '<span class="damage-number dealt">−' + currentHit.amount + '</span>' : '') + '</article>';
+  const impactClass = animateImpact && currentHit && currentHit.amount ? ' hit-opponent' : '';
+  return '<article class="opponent-card opponent-' + character.id + impactClass + (character.defeated ? ' defeated' : '') + '"><div class="combat-label"><span>OPPONENT</span><b>' + escapeHtml(character.name) + '</b></div><div class="opponent-avatar"><img class="portrait-image" src="/characters/' + character.id + '.svg" alt="' + escapeHtml(character.name) + '">' + (character.defeated ? '<i>DOWN</i>' : '') + '</div><div class="character-role role-' + character.id + ' ' + (finalBoss ? 'final-boss-role' : '') + '"><span>' + (finalBoss ? 'FINAL BOSS' : 'ROLE') + '</span><b>' + escapeHtml(role) + '</b></div><div class="hp-line"><span>MENTAL HP</span><strong>' + character.hp + '<small> / ' + character.maxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill enemy-hp" style="width:' + percent(character.hp, character.maxHp) + '%"></div></div>' + (animateImpact && currentHit && currentHit.amount ? '<span class="damage-number dealt">−' + currentHit.amount + '</span>' : '') + '</article>';
+}
+
+function openingMarkup(characters) {
+  return '<div class="opening-scene"><div class="opening-heading"><span>ROUND OPENING</span><b>相手の先制セリフ</b></div><div class="opening-lines">' +
+    characters.map((character) => '<article class="opening-line"><img src="/characters/' + character.id + '.svg" alt=""><div><b>' + escapeHtml(character.name) + '</b><p>「' + escapeHtml(character.openingLine) + '」</p></div></article>').join('') +
+    '</div></div>';
 }
 
 function exchangeMarkup(entry, latest) {
@@ -206,6 +218,7 @@ async function sendTurn(event) {
       body: JSON.stringify({ line }),
     });
     battle = result.battle;
+    impactTurn = battle.finished ? null : (battle.lastExchange && battle.lastExchange.turn) || null;
     if (result.rankings) rankings = result.rankings;
     if (result.warning) showToast(result.warning);
     busy = false;

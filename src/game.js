@@ -10,6 +10,12 @@ export const CHARACTERS = {
     persona: '生意気で煽りがち。プレイヤーの余裕あるクールな返しにはムキになりやすい。',
     weakness: '余裕・クールな切り返し',
     openingHint: '強がるほど、口が先に出る',
+    openingLines: [
+      'お、余裕じゃん。……って、ちょっと強がってない？',
+      'その顔、焦ってる？ まあ落ち着いて返してみなよ。',
+      'はいはい、平気なフリね。どこまでクールでいられるかな？',
+      'そんなにムキにならなくてもいいじゃん。余裕なんでしょ？',
+    ],
     goodHint: '冷静さ◎',
     badHint: '煽りに注意',
     maxHp: 58,
@@ -23,6 +29,12 @@ export const CHARACTERS = {
     persona: '鋭く現実的。素直な謝罪と具体的な数字や行動を評価し、言い訳はすぐ見抜く。',
     weakness: '素直さ・具体的な数字や行動',
     openingHint: '言葉より、約束の中身を見る',
+    openingLines: [
+      '「あとで」じゃ困るの。いつ、何をするのか言ってみて。',
+      '謝るだけで終わり？ 次は何を変えるつもり？',
+      '口約束ならいくらでもできるわ。今日の予定を聞かせて。',
+      '言い訳はあと。まず、何分やるか決めましょう。',
+    ],
     goodHint: '具体策◎',
     badHint: '言い訳に注意',
     maxHp: 58,
@@ -36,6 +48,12 @@ export const CHARACTERS = {
     persona: '威厳があり短く核心を突く。筋の通った一言、覚悟、責任感を見る。',
     weakness: '筋の通った一言・覚悟や責任感',
     openingHint: '軽い返事には、眉をひそめる',
+    openingLines: [
+      'やると言うなら、最後まで責任を持てるのか。',
+      '軽い返事はいらん。自分の言葉に覚悟はあるか。',
+      '誰かのせいにするな。お前はどう責任を取る。',
+      '筋を通すなら、まず自分の約束を守ってみせろ。',
+    ],
     goodHint: '覚悟◎',
     badHint: '軽口に注意',
     maxHp: 58,
@@ -49,6 +67,12 @@ export const CHARACTERS = {
     persona: '昔気質で少し頑固。筋や覚悟を見る。「〜じゃろう」「〜のう」「〜わい」など威厳ある短い口調。',
     weakness: '筋・覚悟・責任',
     openingHint: '軽口には、じっと目を向ける',
+    openingLines: [
+      'まず筋を通さんとな。口だけでなく、覚悟を見せてみい。',
+      '約束は守ってこそじゃ。最後までやり抜けるかのう。',
+      '逃げ道を探す前に、己の責任を考えてみい。',
+      '言葉の重みは行いで決まる。腹は決まったか。',
+    ],
     goodHint: '筋が通った◎',
     badHint: '逃げ口上に注意',
     maxHp: 48,
@@ -62,6 +86,12 @@ export const CHARACTERS = {
     persona: '生活感と気配りがあり、本音や具体性を見抜く。「〜だよ」「〜だねぇ」「〜じゃないか」など温かく鋭い口調。',
     weakness: '素直さ・具体的な行動',
     openingHint: '言葉の奥まで聞いている',
+    openingLines: [
+      'じいちゃんは厳しいねぇ。何をいつ始めるのか聞かせておくれ。',
+      'そんなに力まなくていいんだよ。無理のない段取りを考えようか。',
+      '責めたいんじゃないよ。今日から何をするのか教えてごらん。',
+      'ふふ、焦らなくていいさ。まず最初の一歩を聞かせておくれ。',
+    ],
     goodHint: '本音と段取り◎',
     badHint: 'ごまかしに注意',
     maxHp: 48,
@@ -150,15 +180,20 @@ export function createBattle(nickname, playerIcon = PLAYER_ICON_IDS[0]) {
     won: false,
     busy: false,
     history: [],
-    phases: ROUND_DEFINITIONS.map((phase) => ({
-      ...phase,
-      characters: phase.characterIds.map((id) => ({
-        id,
-        hp: CHARACTERS[id].maxHp,
-        maxHp: CHARACTERS[id].maxHp,
-        defeated: false,
-      })),
-    })),
+    phases: ROUND_DEFINITIONS.map((phase) => {
+      // Grandparents share an index so their opening lines form one of four paired exchanges.
+      const openingVariant = Math.floor(Math.random() * 4);
+      return {
+        ...phase,
+        characters: phase.characterIds.map((id) => ({
+          id,
+          hp: CHARACTERS[id].maxHp,
+          maxHp: CHARACTERS[id].maxHp,
+          defeated: false,
+          openingLine: CHARACTERS[id].openingLines[openingVariant],
+        })),
+      };
+    }),
   };
 }
 
@@ -304,6 +339,7 @@ export function getPublicBattle(battle) {
       maxHp: character.maxHp,
       defeated: character.defeated,
       openingHint: CHARACTERS[character.id].openingHint,
+      openingLine: character.openingLine,
     })),
     defeatedCharacters: battle.phases
       .flatMap((item) => item.characters)
