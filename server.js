@@ -36,7 +36,7 @@ app.get('/api/rankings', async (_req, res, next) => {
 
 app.post('/api/battles', (req, res) => {
   const nickname = String(req.body?.nickname ?? '').trim().slice(0, 12) || '名無し';
-  const battle = createBattle(nickname);
+  const battle = createBattle(nickname, req.body?.playerIcon);
   battles.set(battle.id, battle);
   res.status(201).json({ battle: getPublicBattle(battle) });
 });
@@ -77,6 +77,7 @@ app.post('/api/battles/:id/turn', async (req, res, next) => {
       const ranking = await saveRanking({
         id: battle.id,
         nickname: battle.nickname,
+        playerIcon: battle.playerIcon,
         score: battle.score,
         rank: battle.rank,
       });

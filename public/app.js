@@ -7,6 +7,38 @@ let busy = false;
 let toastTimer = null;
 
 const roundNames = ['生意気な弟', '厳しいお母さん', '厳格なお父さん', 'じいちゃん＆ばあちゃん'];
+const playerIcons = [
+  { id: 'brave', label: '勇者', file: 'player-brave.svg' },
+  { id: 'mage', label: '魔法使い', file: 'player-mage.svg' },
+  { id: 'fox', label: 'キツネ', file: 'player-fox.svg' },
+  { id: 'robot', label: 'ロボ', file: 'player-robot.svg' },
+];
+const characterRoles = {
+  brother: '挑発屋',
+  mother: 'お説教番長',
+  father: '厳格な家長',
+  grandfather: '頑固な長老',
+  grandmother: 'やさしい策士',
+};
+let selectedPlayerIcon = readPlayerIcon();
+
+function readPlayerIcon() {
+  try {
+    const saved = localStorage.getItem('chat-battle-player-icon');
+    return playerIcons.some((icon) => icon.id === saved) ? saved : playerIcons[0].id;
+  } catch (_error) {
+    return playerIcons[0].id;
+  }
+}
+
+function selectedIcon(iconId = selectedPlayerIcon) {
+  return playerIcons.find((icon) => icon.id === iconId) || playerIcons[0];
+}
+
+function playerPortrait(className, alt, iconId = selectedPlayerIcon) {
+  const icon = selectedIcon(iconId);
+  return '<img class="' + className + '" src="/characters/' + icon.file + '" alt="' + escapeHtml(alt || icon.label) + '">';
+}
 
 async function request(url, options) {
   const response = await fetch(url, {
@@ -39,24 +71,48 @@ function renderHome() {
     '<span class="mode-pill ' + (aiEnabled ? 'mode-ai' : 'mode-demo') + '"><i></i>' + (aiEnabled ? 'AI READY' : 'DEMO MODE') + '</span></header>' +
     '<main class="home-layout"><section class="hero-panel"><div class="eyebrow"><span class="eyebrow-line"></span> FAMILY FIGHTING GAME <span class="eyebrow-line"></span></div>' +
     '<h1>家族会議、<br><span>開幕。</span></h1><p class="hero-copy">ひと言で、形勢逆転。<br>相手の弱点を見抜いて、4連戦を突破しよう。</p>' +
-    '<div class="stage-preview" aria-label="対戦相手"><div class="preview-person"><span>😏</span><b>弟</b></div><span class="preview-arrow">›</span><div class="preview-person"><span>🧹</span><b>母</b></div><span class="preview-arrow">›</span><div class="preview-person"><span>🧔</span><b>父</b></div><span class="preview-arrow">›</span><div class="preview-pair"><span>👴</span><span>👵</span><b>ラスボス</b></div></div>' +
-    '<form id="start-form" class="start-card"><label for="nickname">プレイヤー名 <span>ランキングに表示</span></label><div class="start-row"><input id="nickname" name="nickname" maxlength="12" placeholder="名無し" autocomplete="nickname"><button class="primary-button" type="submit">バトル開始 <span>→</span></button></div><p class="form-note">名前は12文字まで。セリフは100文字まで。</p></form></section>' +
+    '<div class="stage-preview" aria-label="対戦相手">' +
+    '<div class="preview-person"><img src="/characters/brother.svg" alt=""><b>弟</b></div><span class="preview-arrow">›</span>' +
+    '<div class="preview-person"><img src="/characters/mother.svg" alt=""><b>母</b></div><span class="preview-arrow">›</span>' +
+    '<div class="preview-person"><img src="/characters/father.svg" alt=""><b>父</b></div><span class="preview-arrow">›</span>' +
+    '<div class="preview-pair"><span><img src="/characters/grandfather.svg" alt=""></span><span><img src="/characters/grandmother.svg" alt=""></span><b>ラスボス</b></div></div>' +
+    '<form id="start-form" class="start-card"><div class="player-select"><div class="player-select-heading"><strong>自分のアイコン</strong><span>バトルに連れていこう</span></div><div class="player-icon-options" role="group" aria-label="プレイヤーアイコン">' +
+    playerIcons.map((icon) => '<button class="player-icon-option ' + (icon.id === selectedPlayerIcon ? 'selected' : '') + '" type="button" data-player-icon="' + icon.id + '" aria-pressed="' + (icon.id === selectedPlayerIcon) + '"><img src="/characters/' + icon.file + '" alt=""><span>' + icon.label + '</span></button>').join('') +
+    '</div></div><label for="nickname">プレイヤー名 <span>ランキングに表示</span></label><div class="start-row"><input id="nickname" name="nickname" maxlength="12" placeholder="名無し" autocomplete="nickname"><button class="primary-button" type="submit">バトル開始 <span>→</span></button></div><p class="form-note">名前は12文字まで。セリフは100文字まで。</p></form></section>' +
     '<aside class="home-side"><section class="side-card rules-card"><div class="card-kicker">HOW TO PLAY</div><h2>勝負のルール</h2><ol class="rules-list"><li><span>01</span><p>短いセリフを入力。相手との相性を判定。</p></li><li><span>02</span><p>弱点ヒントを頼りに、ひと言で切り返す。</p></li><li><span>03</span><p>3人を突破したら、祖父母タッグ戦へ。</p></li></ol><div class="rule-stats"><div><b>4</b><span>STAGES</span></div><div><b>100</b><span>MENTAL HP</span></div><div><b>1</b><span>FINAL DUO</span></div></div></section>' +
     '<section class="side-card ranking-card"><div class="ranking-heading"><div><div class="card-kicker">HALL OF FAME</div><h2>ランキング</h2></div><span class="rank-icon">✦</span></div>' + rankingMarkup(rankings) + '</section></aside></main>' +
     '<footer class="site-footer"><span>ことばは、最強の一手。</span><span>PLAY FAIR · TALK SMART</span></footer></div>';
 
   document.querySelector('#start-form').addEventListener('submit', startBattle);
+  document.querySelectorAll('[data-player-icon]').forEach((button) => {
+    button.addEventListener('click', () => selectPlayerIcon(button.dataset.playerIcon));
+  });
+}
+
+function selectPlayerIcon(iconId) {
+  if (!playerIcons.some((icon) => icon.id === iconId)) return;
+  selectedPlayerIcon = iconId;
+  try {
+    localStorage.setItem('chat-battle-player-icon', iconId);
+  } catch (_error) {
+    // The selected icon remains active for this page even when storage is unavailable.
+  }
+  document.querySelectorAll('[data-player-icon]').forEach((button) => {
+    const isSelected = button.dataset.playerIcon === iconId;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+  });
 }
 
 async function startBattle(event) {
   event.preventDefault();
-  const button = event.currentTarget.querySelector('button');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
   button.disabled = true;
   button.textContent = '準備中…';
   try {
     const result = await request('/api/battles', {
       method: 'POST',
-      body: JSON.stringify({ nickname: document.querySelector('#nickname').value }),
+      body: JSON.stringify({ nickname: document.querySelector('#nickname').value, playerIcon: selectedPlayerIcon }),
     });
     battle = result.battle;
     renderBattle();
@@ -89,7 +145,7 @@ function renderBattle() {
   app.innerHTML = '<div class="site-shell battle-shell"><header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a><div class="battle-top-meta"><span class="score-chip">SCORE <b>' + battle.score + '</b></span><button class="quiet-button" id="quit-button" type="button">あきらめる</button></div></header>' +
     '<main class="battle-layout"><nav class="round-track" aria-label="対戦進行">' + phaseProgress + '</nav>' +
     '<section class="battle-heading"><div><p class="card-kicker">' + escapeHtml(battle.phaseTitle) + ' <span class="heading-dot">●</span> TURN ' + (battle.phaseTurns + 1) + '</p><h1>' + escapeHtml(battle.phaseCharacters.length > 1 ? '祖父母タッグ' : battle.phaseCharacters[0].name + '戦') + '</h1></div><div class="turn-counter"><b>' + String(battle.phaseTurns + 1).padStart(2, '0') + '</b><span>/ ' + String(battle.turnLimit).padStart(2, '0') + ' TURN</span></div></section>' +
-    transitionNotice + '<section class="combat-board"><div class="player-card"><div class="combat-label"><span>YOU</span><b>' + escapeHtml(battle.nickname) + '</b></div><div class="player-avatar">🧑‍🚀</div><div class="hp-line"><span>MENTAL HP</span><strong>' + battle.playerHp + '<small> / ' + battle.playerMaxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill player-hp" style="width:' + percent(battle.playerHp, battle.playerMaxHp) + '%"></div></div>' + (currentExchange && currentExchange.damageTaken ? '<span class="damage-number received">−' + currentExchange.damageTaken + '</span>' : '') + '</div>' +
+    transitionNotice + '<section class="combat-board ' + (battle.phaseCharacters.length > 1 ? 'duo-battle' : '') + '"><div class="player-card"><div class="combat-label"><span>YOU</span><b>' + escapeHtml(battle.nickname) + '</b></div><div class="player-avatar">' + playerPortrait('portrait-image', selectedIcon(battle.playerIcon || playerIcons[0].id).label, battle.playerIcon || playerIcons[0].id) + '</div><div class="hp-line"><span>MENTAL HP</span><strong>' + battle.playerHp + '<small> / ' + battle.playerMaxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill player-hp" style="width:' + percent(battle.playerHp, battle.playerMaxHp) + '%"></div></div>' + (currentExchange && currentExchange.damageTaken ? '<span class="damage-number received">−' + currentExchange.damageTaken + '</span>' : '') + '</div>' +
     '<div class="vs-mark"><span>VS</span></div><div class="opponent-area ' + (battle.phaseCharacters.length > 1 ? 'duo-area' : '') + '">' + opponentCards + '</div></section>' +
     '<section class="intel-panel"><div class="intel-icon">⌕</div><div class="intel-copy"><div class="intel-title">OBSERVATION <span>弱点の手がかり</span></div>' + recentHint + '</div></section>' +
     '<section class="exchange-panel"><div class="exchange-header"><span>RECENT EXCHANGE</span><details><summary>過去ログ ' + battle.history.length + '</summary><div class="history-drawer">' + log + '</div></details></div>' +
@@ -122,7 +178,9 @@ function renderBattle() {
 
 function opponentCard(character, exchange) {
   const currentHit = exchange && exchange.damageDealt.find((hit) => hit.id === character.id);
-  return '<article class="opponent-card ' + (character.defeated ? 'defeated' : '') + '"><div class="combat-label"><span>OPPONENT</span><b>' + escapeHtml(character.name) + '</b></div><div class="opponent-avatar"><span>' + character.emoji + '</span>' + (character.defeated ? '<i>DOWN</i>' : '') + '</div><div class="hp-line"><span>MENTAL HP</span><strong>' + character.hp + '<small> / ' + character.maxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill enemy-hp" style="width:' + percent(character.hp, character.maxHp) + '%"></div></div>' + (currentHit && currentHit.amount ? '<span class="damage-number dealt">−' + currentHit.amount + '</span>' : '') + '</article>';
+  const role = characterRoles[character.id] || '対戦相手';
+  const finalBoss = character.id === 'grandfather' || character.id === 'grandmother';
+  return '<article class="opponent-card ' + (character.defeated ? 'defeated' : '') + '"><div class="combat-label"><span>OPPONENT</span><b>' + escapeHtml(character.name) + '</b></div><div class="opponent-avatar"><img class="portrait-image" src="/characters/' + character.id + '.svg" alt="' + escapeHtml(character.name) + '">' + (character.defeated ? '<i>DOWN</i>' : '') + '</div><div class="character-role ' + (finalBoss ? 'final-boss-role' : '') + '"><span>' + (finalBoss ? 'FINAL BOSS' : 'ROLE') + '</span><b>' + escapeHtml(role) + '</b></div><div class="hp-line"><span>MENTAL HP</span><strong>' + character.hp + '<small> / ' + character.maxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill enemy-hp" style="width:' + percent(character.hp, character.maxHp) + '%"></div></div>' + (currentHit && currentHit.amount ? '<span class="damage-number dealt">−' + currentHit.amount + '</span>' : '') + '</article>';
 }
 
 function exchangeMarkup(entry, latest) {
@@ -176,7 +234,10 @@ function renderResult() {
 
 function rankingMarkup(items) {
   if (!items || !items.length) return '<div class="ranking-empty">まだ記録はありません。最初のクリアを目指そう。</div>';
-  return '<ol class="ranking-list">' + items.slice(0, 10).map((entry, index) => '<li><span class="ranking-place ' + (index < 3 ? 'top-three' : '') + '">' + String(index + 1).padStart(2, '0') + '</span><span class="ranking-name">' + escapeHtml(entry.nickname) + '</span><span class="ranking-grade grade-' + escapeHtml(entry.rank) + '">' + escapeHtml(entry.rank) + '</span><b class="ranking-score">' + Number(entry.score).toLocaleString('ja-JP') + '</b></li>').join('') + '</ol>';
+  return '<ol class="ranking-list">' + items.slice(0, 10).map((entry, index) => {
+    const icon = selectedIcon(entry.playerIcon || playerIcons[0].id);
+    return '<li><span class="ranking-place ' + (index < 3 ? 'top-three' : '') + '">' + String(index + 1).padStart(2, '0') + '</span><img class="ranking-avatar" src="/characters/' + icon.file + '" alt="' + escapeHtml(icon.label) + '"><span class="ranking-name">' + escapeHtml(entry.nickname) + '</span><span class="ranking-grade grade-' + escapeHtml(entry.rank) + '">' + escapeHtml(entry.rank) + '</span><b class="ranking-score">' + Number(entry.score).toLocaleString('ja-JP') + '</b></li>';
+  }).join('') + '</ol>';
 }
 
 function hintTone(text) {

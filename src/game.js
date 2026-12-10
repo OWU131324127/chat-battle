@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+export const PLAYER_ICON_IDS = ['brave', 'mage', 'fox', 'robot'];
+
 export const CHARACTERS = {
   brother: {
     id: 'brother',
@@ -131,10 +133,11 @@ const FALLBACK_LINES = {
   },
 };
 
-export function createBattle(nickname) {
+export function createBattle(nickname, playerIcon = PLAYER_ICON_IDS[0]) {
   return {
     id: randomUUID(),
     nickname,
+    playerIcon: PLAYER_ICON_IDS.includes(playerIcon) ? playerIcon : PLAYER_ICON_IDS[0],
     playerHp: 100,
     playerMaxHp: 100,
     phaseIndex: 0,
@@ -278,6 +281,7 @@ export function getPublicBattle(battle) {
   return {
     id: battle.id,
     nickname: battle.nickname,
+    playerIcon: battle.playerIcon,
     status: battle.finished ? (battle.won ? 'won' : 'lost') : 'playing',
     finished: battle.finished,
     won: battle.won,

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { PLAYER_ICON_IDS } from './game.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rankingsPath = path.join(here, '..', '.rankings.json');
@@ -25,11 +26,12 @@ export function saveRanking(entry) {
   return pending;
 }
 
-async function writeRanking({ id, nickname, score, rank }) {
+async function writeRanking({ id, nickname, playerIcon, score, rank }) {
   const rankings = await getRankings();
   rankings.push({
     id: id || randomUUID(),
     nickname: String(nickname || '名無し').slice(0, 12),
+    playerIcon: PLAYER_ICON_IDS.includes(playerIcon) ? playerIcon : PLAYER_ICON_IDS[0],
     score: Math.max(0, Math.floor(Number(score) || 0)),
     rank: String(rank || 'C'),
     clearedAt: new Date().toISOString(),
