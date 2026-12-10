@@ -1,0 +1,19 @@
+{
+  "name": "chat-battle",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Short-form family conversation battle game",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "openai": "^6.0.0"
+  }
+}
