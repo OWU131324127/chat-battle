@@ -21,6 +21,59 @@ const characterRoles = {
   grandfather: '頑固な長老',
   grandmother: 'やさしい策士',
 };
+
+// Each group offers three editable lines. Three groups per cue let the phrasing
+// rotate with turns while keeping every suggestion tied to the opponent's weakness.
+const replySuggestionPools = {
+  brother: {
+    cool: [
+      ['大丈夫、急いで返す話じゃないよ。', 'へえ、そう見える？ こっちは落ち着いてるよ。', 'その挑発は置いといて、本題に戻ろう。'],
+      ['焦らなくていいよ。ちゃんと聞こえてるから。', 'そんなにムキにならなくても、僕は平気。', 'はいはい、深呼吸。ゆっくり話そう。'],
+      ['強がるのは自由だけど、僕は急がないよ。', '言いたいことは分かったよ。次は僕の番ね。', 'そのくらいじゃ動じないよ。で、どうしたの？'],
+    ],
+    playful: [
+      ['余裕だよ。そっちはちょっと焦ってない？', 'その顔で言われても、まだ平気だけど？', '煽るの上手だね。今度は普通に話そうか。'],
+      ['うんうん、聞いてるよ。続きは落ち着いてどうぞ。', '勝ち負けより、何を言いたいか聞かせてよ。', 'そんなに急かさなくても、答えは逃げないよ。'],
+      ['その一言、あとで自分にも返ってきそうだね。', '僕は大丈夫。そっちこそ肩の力を抜きなよ。', 'はい、挑発は受け流して話を続けます。'],
+    ],
+  },
+  mother: {
+    concrete: [
+      ['ごめん。今日は宿題を30分やって、終わったら見せるね。', '今夜8時までに机を片づけるよ。終わったら報告するね。', '言い訳はしないよ。夕食の前に洗い物をするね。'],
+      ['まず英単語を10個覚えるね。寝る前に確認してもらうよ。', '明日は7時に始めて、20分勉強するって決めるよ。', 'ごめんなさい。今日は自分で洗濯物をたたむね。'],
+      ['先延ばしにせず、今から15分だけ取りかかるよ。', '今日のうちに終わらせるよ。できたらすぐ伝えるね。', '明日の朝までに予定を立てて、実際に始めるよ。'],
+    ],
+    honest: [
+      ['ごめん、まだできてない。今から20分やるね。', '言い訳してたね。まず自分の分を片づけるよ。', '約束を守れなくてごめん。今日は終わるまで続けるね。'],
+      ['本当は後回しにしてた。今夜7時から始めるよ。', 'ごめんなさい。できる量を決めて、今日は10個やるね。', 'ごまかさずに言うね。まだだから、今から取りかかるよ。'],
+      ['夕食の前に終わらせるね。', 'できていないことを認めるよ。今から机に向かうね。', 'まず謝るね。明日は朝ごはんの前に15分やるよ。'],
+    ],
+  },
+  father: {
+    responsibility: [
+      ['誰かのせいにしないよ。ここからは自分でやる。', '自分の責任として、今日中に最後までやり遂げる。', '約束する。明日の朝までに必ず仕上げて見せるよ。'],
+      ['最後まで向き合うよ。終わったら結果を報告する。', '口だけにしない。今日から毎日20分続けるよ。', '自分で決めたことだ。最後まで責任を持つよ。'],
+      ['筋を通すよ。まず今日やる分を終わらせてくる。', '失敗した分も自分で引き受けて、やり直すよ。', '明日までに形にする。途中で投げ出さないよ。'],
+    ],
+    resolve: [
+      ['軽く考えてないよ。今日中にやり切ると決めた。', '覚悟はできてる。まず今から30分取り組むよ。', '最後までやり遂げる。結果で示させてほしい。'],
+      ['約束したことは守る。終わるまで続けるよ。', '言葉だけにしない。今夜、最初の一歩を踏み出す。', '自分の役目を果たすよ。明日、結果を見てほしい。'],
+      ['責任は自分にある。言い訳せずにやり直すよ。', '筋を通すために、まず今日の分を終わらせる。', '最後まで引き受ける。途中で投げないと約束する。'],
+    ],
+  },
+  grandparents: {
+    steps: [
+      ['ごめんね。今日は30分やって、終わったら報告するよ。', 'まず一つ片づけるね。夕食の前に始めるよ。', 'できる範囲で、毎日10分から続けるね。'],
+      ['明日の朝に始めて、終わったら二人に伝えるよ。', '今夜できる分を決めたよ。まず15分やってみるね。', '少しずつでも続けるよ。今日は机の上を片づけるね。'],
+      ['ごめんなさい。今日やることを一つ決めて動くよ。', 'まず約束を守るところから始めるね。見ていてね。', '今日のうちに始めるよ。できる範囲で毎日続けてみる。'],
+    ],
+    sincere: [
+      ['ごまかさず話すね。まだだから、今から始めるよ。', '二人の言う通りだね。自分の責任で最後までやるよ。', 'ごめんね。口だけにせず、今日できることをするよ。'],
+      ['最後までやり遂げるよ。終わったら報告するね。', '本当は後回しにしてた。今夜からやり直すよ。', '筋を通すために、まず自分の分を片づけるね。'],
+      ['心配かけてごめん。明日までに必ず一歩進めるよ。', '約束を守るよ。今日始めて、最後まで続けるね。', '言い訳はやめるね。できることから正直にやるよ。'],
+    ],
+  },
+};
 let selectedPlayerIcon = readPlayerIcon();
 
 function readPlayerIcon() {
@@ -145,6 +198,7 @@ function renderBattle() {
   const recentHint = currentExchange
     ? '<div class="hint-tags">' + currentExchange.hints.map((hint) => '<span class="hint-tag ' + hintTone(hint.text) + '"><b>' + escapeHtml(hint.name) + '</b> ' + escapeHtml(hint.text) + '</span>').join('') + '</div>'
     : '<p class="observation-text">' + battle.phaseCharacters.map((character) => escapeHtml(character.openingHint)).join('　·　') + '</p>';
+  const suggestions = getReplySuggestions(battle, currentExchange);
 
   app.innerHTML = '<div class="site-shell battle-shell"><header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a><div class="battle-top-meta"><span class="score-chip">SCORE <b>' + battle.score + '</b></span><button class="quiet-button" id="quit-button" type="button">あきらめる</button></div></header>' +
     '<main class="battle-layout"><nav class="round-track" aria-label="対戦進行">' + phaseProgress + '</nav>' +
@@ -155,11 +209,23 @@ function renderBattle() {
     '<section class="exchange-panel"><div class="exchange-header"><span>RECENT EXCHANGE</span><details><summary>過去ログ ' + battle.history.length + '</summary><div class="history-drawer">' + log + '</div></details></div>' + opening +
     (battle.history.length ? '<div class="exchange-log">' + log + '</div>' : (opening ? '' : '<div class="empty-log"><span>✦</span><p>ひと言で、流れを変えよう。</p></div>')) +
     (currentExchange ? '<div class="judge-row"><span class="judge-burst">✦</span><span>' + escapeHtml(currentExchange.judgeComment) + '</span>' + (currentExchange.notice ? '<b class="round-notice">' + escapeHtml(currentExchange.notice) + '</b>' : '') + '</div>' : '') + '</section>' +
-    '<form id="turn-form" class="input-dock"><label class="sr-only" for="player-line">あなたのセリフ</label><textarea id="player-line" maxlength="100" rows="1" placeholder="短いひと言で切り返そう…" ' + (busy ? 'disabled' : '') + '></textarea><div class="input-controls"><span id="char-count">0 / 100</span><button class="send-button" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? '判定中…' : '送信 <span>↗</span>') + '</button></div></form>' +
+    '<form id="turn-form" class="input-dock"><div class="suggestion-picker"><div class="suggestion-heading"><b>切り返しの三択</b><span>選んで入力、自由に調整できます</span></div><div class="suggestion-options" role="group" aria-label="切り返しセリフの候補">' +
+    suggestions.map((line, index) => '<button class="reply-suggestion" type="button" data-suggestion="' + escapeHtml(line) + '" ' + (busy ? 'disabled' : '') + '><span>0' + (index + 1) + '</span><b>' + escapeHtml(line) + '</b></button>').join('') +
+    '</div></div><div class="input-row"><label class="sr-only" for="player-line">あなたのセリフ</label><textarea id="player-line" maxlength="100" rows="1" placeholder="短いひと言で切り返そう…" ' + (busy ? 'disabled' : '') + '></textarea><div class="input-controls"><span id="char-count">0 / 100</span><button class="send-button" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? '判定中…' : '送信 <span>↗</span>') + '</button></div></div></form>' +
     '<p class="battle-footnote">入力は相手ごとに分析されます。HPとダメージはゲーム側で判定。</p></main></div>';
   impactTurn = null;
 
   document.querySelector('#turn-form').addEventListener('submit', sendTurn);
+  document.querySelectorAll('[data-suggestion]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const input = document.querySelector('#player-line');
+      if (!input || busy) return;
+      input.value = button.dataset.suggestion;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+  });
   document.querySelector('#quit-button').addEventListener('click', () => {
     if (window.confirm('この対戦を終了しますか？')) {
       showToast('対戦を終了しました。');
@@ -179,6 +245,34 @@ function renderBattle() {
     });
     textarea.focus();
   }
+}
+
+function getReplySuggestions(currentBattle, currentExchange) {
+  const characters = currentBattle.phaseCharacters.filter((character) => !character.defeated);
+  const cueText = currentExchange
+    ? currentExchange.hints.map((hint) => hint.text).filter((text) => text !== '観察中…').join(' ')
+    : '';
+  const openingText = characters.map((character) => character.openingHint + ' ' + character.openingLine).join(' ');
+  const context = cueText || openingText;
+  const duo = characters.length > 1 || currentBattle.phaseId === 'grandparents';
+  let pool;
+
+  if (duo) {
+    const mode = /本音|ごまか|正直|逃げ口上|注意/.test(context) ? 'sincere' : 'steps';
+    pool = replySuggestionPools.grandparents[mode];
+  } else {
+    const id = characters[0]?.id || 'brother';
+    const modes = {
+      brother: /挑発|ムキ|焦|強が|煽り/.test(context) ? 'cool' : 'playful',
+      mother: /言い訳|ごまか|注意|あとで|謝る/.test(context) ? 'honest' : 'concrete',
+      father: /軽口|逃げ|注意|責任|筋/.test(context) ? 'resolve' : 'responsibility',
+    };
+    pool = replySuggestionPools[id]?.[modes[id]] || replySuggestionPools.brother.cool;
+  }
+
+  const openerSeed = characters.map((character) => character.openingLine).join('').split('').reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+  const rotation = (currentBattle.phaseTurns + currentBattle.phaseIndex + openerSeed) % pool.length;
+  return pool[rotation];
 }
 
 function opponentCard(character, exchange, animateImpact = false) {
