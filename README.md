@@ -35,4 +35,6 @@ Node.js Web Serviceとして、Build Commandは `npm ci`、Start Commandは `npm
 
 ## AI続き生成
 
-RenderのEnvironmentに `OPENAI_API_KEY` を設定すると、各入力後にResponses APIで短い続きまたは途中エンドを生成します。モデルを変更する場合は `OPENAI_MODEL` を設定できます（既定値: `gpt-6.3-astra`）。キー未設定・APIエラー・タイムアウト時は、ブラウザー側のローカル分岐で続行します。APIキーはサーバー側の環境変数だけに保存してください。
+RenderのEnvironmentに `OPENAI_API_KEY` を設定すると、各入力後に `https://api.openai.com/v1/responses` で短い続きまたは途中エンドを生成します。サーバーが読むキー名は `OPENAI_API_KEY` です（`OPENAI_KEY` など別名は読みません）。モデルを変更する場合は `OPENAI_MODEL` を設定できます（既定値: `gpt-6.3-astra`）。
+
+APIキー未設定・APIエラー・16秒のタイムアウト時は、入力内容を引き継ぐローカルの続きで遊べます。ローカル継続の次の場面では固定の昔話本文・反応を使わず、入力欄の選択をもとに進みます。失敗時はRenderのLogsに `story_generation_failed` と理由（キー未設定、上流HTTPエラー、タイムアウト、API/生成JSONの解析失敗など）が記録されます。キーはRenderのサーバー側環境変数だけに保存してください。
