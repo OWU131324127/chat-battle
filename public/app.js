@@ -1,373 +1,324 @@
+import { stories } from './stories.js';
+
 const app = document.querySelector('#app');
-const toast = document.querySelector('#toast');
-let battle = null;
-let rankings = [];
-let aiEnabled = false;
-let busy = false;
-let toastTimer = null;
-let impactTurn = null;
+let activeStoryId = null;
+let sceneIndex = 0;
+let storyAnswers = {};
+let hasRewritten = false;
+let stats = initialStats();
+let partyMembers = [];
+let rewriteHistory = [];
+let lastStatChanges = {};
+let lastInputNotice = '';
 
-const roundNames = ['生意気な弟', '厳しいお母さん', '厳格なお父さん', 'じいちゃん＆ばあちゃん'];
-const playerIcons = [
-  { id: 'brave', label: '勇者', file: 'player-brave.svg' },
-  { id: 'mage', label: '魔法使い', file: 'player-mage.svg' },
-  { id: 'fox', label: 'キツネ', file: 'player-fox.svg' },
-  { id: 'robot', label: 'ロボ', file: 'player-robot.svg' },
-];
-const characterRoles = {
-  brother: '挑発屋',
-  mother: 'お説教番長',
-  father: '厳格な家長',
-  grandfather: '頑固な長老',
-  grandmother: 'やさしい策士',
+const MAX_ANSWER_LENGTH = 40;
+const unsafeInputPattern = /[<>]|&(?:lt|gt|#0*60|#x0*3c);|javascript\s*:|data\s*:\s*text\/html|on[a-z]+\s*=/i;
+const inappropriateInputPattern = /死ね|殺す|殺せ|ぶっ殺|くたばれ|消えろ|ばか|バカ|あほ|アホ|くそ|クソ|強姦|レイプ|セックス|性器|ちんこ|まんこ|\b(?:fuck|shit|bitch|asshole|cunt)\b/i;
+
+const statLabels = {
+  hp: 'HP', companions: '仲間', surprise: '奇襲力', courage: '勇気',
+  wisdom: '知恵', chaos: 'カオス度', affection: '好感度',
 };
 
-// Each group offers three editable lines. Three groups per cue let the phrasing
-// rotate with turns while keeping every suggestion tied to the opponent's weakness.
-const replySuggestionPools = {
-  brother: {
-    cool: [
-      ['大丈夫、急いで返す話じゃないよ。', 'へえ、そう見える？ こっちは落ち着いてるよ。', 'その挑発は置いといて、本題に戻ろう。'],
-      ['焦らなくていいよ。ちゃんと聞こえてるから。', 'そんなにムキにならなくても、僕は平気。', 'はいはい、深呼吸。ゆっくり話そう。'],
-      ['強がるのは自由だけど、僕は急がないよ。', '言いたいことは分かったよ。次は僕の番ね。', 'そのくらいじゃ動じないよ。で、どうしたの？'],
-    ],
-    playful: [
-      ['余裕だよ。そっちはちょっと焦ってない？', 'その顔で言われても、まだ平気だけど？', '煽るの上手だね。今度は普通に話そうか。'],
-      ['うんうん、聞いてるよ。続きは落ち着いてどうぞ。', '勝ち負けより、何を言いたいか聞かせてよ。', 'そんなに急かさなくても、答えは逃げないよ。'],
-      ['その一言、あとで自分にも返ってきそうだね。', '僕は大丈夫。そっちこそ肩の力を抜きなよ。', 'はい、挑発は受け流して話を続けます。'],
-    ],
-  },
-  mother: {
-    concrete: [
-      ['ごめん。今日は宿題を30分やって、終わったら見せるね。', '今夜8時までに机を片づけるよ。終わったら報告するね。', '言い訳はしないよ。夕食の前に洗い物をするね。'],
-      ['まず英単語を10個覚えるね。寝る前に確認してもらうよ。', '明日は7時に始めて、20分勉強するって決めるよ。', 'ごめんなさい。今日は自分で洗濯物をたたむね。'],
-      ['先延ばしにせず、今から15分だけ取りかかるよ。', '今日のうちに終わらせるよ。できたらすぐ伝えるね。', '明日の朝までに予定を立てて、実際に始めるよ。'],
-    ],
-    honest: [
-      ['ごめん、まだできてない。今から20分やるね。', '言い訳してたね。まず自分の分を片づけるよ。', '約束を守れなくてごめん。今日は終わるまで続けるね。'],
-      ['本当は後回しにしてた。今夜7時から始めるよ。', 'ごめんなさい。できる量を決めて、今日は10個やるね。', 'ごまかさずに言うね。まだだから、今から取りかかるよ。'],
-      ['夕食の前に終わらせるね。', 'できていないことを認めるよ。今から机に向かうね。', 'まず謝るね。明日は朝ごはんの前に15分やるよ。'],
-    ],
-  },
-  father: {
-    responsibility: [
-      ['誰かのせいにしないよ。ここからは自分でやる。', '自分の責任として、今日中に最後までやり遂げる。', '約束する。明日の朝までに必ず仕上げて見せるよ。'],
-      ['最後まで向き合うよ。終わったら結果を報告する。', '口だけにしない。今日から毎日20分続けるよ。', '自分で決めたことだ。最後まで責任を持つよ。'],
-      ['筋を通すよ。まず今日やる分を終わらせてくる。', '失敗した分も自分で引き受けて、やり直すよ。', '明日までに形にする。途中で投げ出さないよ。'],
-    ],
-    resolve: [
-      ['軽く考えてないよ。今日中にやり切ると決めた。', '覚悟はできてる。まず今から30分取り組むよ。', '最後までやり遂げる。結果で示させてほしい。'],
-      ['約束したことは守る。終わるまで続けるよ。', '言葉だけにしない。今夜、最初の一歩を踏み出す。', '自分の役目を果たすよ。明日、結果を見てほしい。'],
-      ['責任は自分にある。言い訳せずにやり直すよ。', '筋を通すために、まず今日の分を終わらせる。', '最後まで引き受ける。途中で投げないと約束する。'],
-    ],
-  },
-  grandparents: {
-    steps: [
-      ['ごめんね。今日は30分やって、終わったら報告するよ。', 'まず一つ片づけるね。夕食の前に始めるよ。', 'できる範囲で、毎日10分から続けるね。'],
-      ['明日の朝に始めて、終わったら二人に伝えるよ。', '今夜できる分を決めたよ。まず15分やってみるね。', '少しずつでも続けるよ。今日は机の上を片づけるね。'],
-      ['ごめんなさい。今日やることを一つ決めて動くよ。', 'まず約束を守るところから始めるね。見ていてね。', '今日のうちに始めるよ。できる範囲で毎日続けてみる。'],
-    ],
-    sincere: [
-      ['ごまかさず話すね。まだだから、今から始めるよ。', '二人の言う通りだね。自分の責任で最後までやるよ。', 'ごめんね。口だけにせず、今日できることをするよ。'],
-      ['最後までやり遂げるよ。終わったら報告するね。', '本当は後回しにしてた。今夜からやり直すよ。', '筋を通すために、まず自分の分を片づけるね。'],
-      ['心配かけてごめん。明日までに必ず一歩進めるよ。', '約束を守るよ。今日始めて、最後まで続けるね。', '言い訳はやめるね。できることから正直にやるよ。'],
-    ],
-  },
-};
-let selectedPlayerIcon = readPlayerIcon();
-
-function readPlayerIcon() {
-  try {
-    const saved = localStorage.getItem('chat-battle-player-icon');
-    return playerIcons.some((icon) => icon.id === saved) ? saved : playerIcons[0].id;
-  } catch (_error) {
-    return playerIcons[0].id;
-  }
-}
-
-function selectedIcon(iconId = selectedPlayerIcon) {
-  return playerIcons.find((icon) => icon.id === iconId) || playerIcons[0];
-}
-
-function playerPortrait(className, alt, iconId = selectedPlayerIcon) {
-  const icon = selectedIcon(iconId);
-  return '<img class="' + className + '" src="/characters/' + icon.file + '" alt="' + escapeHtml(alt || icon.label) + '">';
-}
-
-async function request(url, options) {
-  const response = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || '通信に失敗しました。');
-  return body;
-}
-
-async function init() {
-  try {
-    const results = await Promise.all([
-      request('/api/status'),
-      request('/api/rankings'),
-    ]);
-    aiEnabled = results[0].aiEnabled;
-    rankings = results[1].rankings || [];
-  } catch (_error) {
-    showToast('サーバーに接続できません。ページを再読み込みしてください。');
-  }
-  renderHome();
-}
-
-function renderHome() {
-  battle = null;
-  impactTurn = null;
-  app.innerHTML = '<div class="site-shell">' +
-    '<header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a>' +
-    '<span class="mode-pill ' + (aiEnabled ? 'mode-ai' : 'mode-demo') + '"><i></i>' + (aiEnabled ? 'AI READY' : 'DEMO MODE') + '</span></header>' +
-    '<main class="home-layout"><section class="hero-panel"><div class="eyebrow"><span class="eyebrow-line"></span> FAMILY FIGHTING GAME <span class="eyebrow-line"></span></div>' +
-    '<h1>家族会議、<br><span>開幕。</span></h1><p class="hero-copy">ひと言で、形勢逆転。<br>相手の弱点を見抜いて、4連戦を突破しよう。</p>' +
-    '<div class="stage-preview" aria-label="対戦相手">' +
-    '<div class="preview-person"><img src="/characters/brother.svg" alt=""><b>弟</b></div><span class="preview-arrow">›</span>' +
-    '<div class="preview-person"><img src="/characters/mother.svg" alt=""><b>母</b></div><span class="preview-arrow">›</span>' +
-    '<div class="preview-person"><img src="/characters/father.svg" alt=""><b>父</b></div><span class="preview-arrow">›</span>' +
-    '<div class="preview-pair"><span><img src="/characters/grandfather.svg" alt=""></span><span><img src="/characters/grandmother.svg" alt=""></span><b>ラスボス</b></div></div>' +
-    '<form id="start-form" class="start-card"><div class="player-select"><div class="player-select-heading"><strong>自分のアイコン</strong><span>バトルに連れていこう</span></div><div class="player-icon-options" role="group" aria-label="プレイヤーアイコン">' +
-    playerIcons.map((icon) => '<button class="player-icon-option ' + (icon.id === selectedPlayerIcon ? 'selected' : '') + '" type="button" data-player-icon="' + icon.id + '" aria-pressed="' + (icon.id === selectedPlayerIcon) + '"><img src="/characters/' + icon.file + '" alt=""><span>' + icon.label + '</span></button>').join('') +
-    '</div></div><label for="nickname">プレイヤー名 <span>ランキングに表示</span></label><div class="start-row"><input id="nickname" name="nickname" maxlength="12" placeholder="名無し" autocomplete="nickname"><button class="primary-button" type="submit">バトル開始 <span>→</span></button></div><p class="form-note">名前は12文字まで。セリフは100文字まで。</p></form></section>' +
-    '<aside class="home-side"><section class="side-card rules-card"><div class="card-kicker">HOW TO PLAY</div><h2>勝負のルール</h2><ol class="rules-list"><li><span>01</span><p>短いセリフを入力。相手との相性を判定。</p></li><li><span>02</span><p>弱点ヒントを頼りに、ひと言で切り返す。</p></li><li><span>03</span><p>3人を突破したら、祖父母タッグ戦へ。</p></li></ol><div class="rule-stats"><div><b>4</b><span>STAGES</span></div><div><b>100</b><span>MENTAL HP</span></div><div><b>1</b><span>FINAL DUO</span></div></div></section>' +
-    '<section class="side-card ranking-card"><div class="ranking-heading"><div><div class="card-kicker">HALL OF FAME</div><h2>ランキング</h2></div><span class="rank-icon">✦</span></div>' + rankingMarkup(rankings) + '</section></aside></main>' +
-    '<footer class="site-footer"><span>ことばは、最強の一手。</span><span>PLAY FAIR · TALK SMART</span></footer></div>';
-
-  document.querySelector('#start-form').addEventListener('submit', startBattle);
-  document.querySelectorAll('[data-player-icon]').forEach((button) => {
-    button.addEventListener('click', () => selectPlayerIcon(button.dataset.playerIcon));
-  });
-}
-
-function selectPlayerIcon(iconId) {
-  if (!playerIcons.some((icon) => icon.id === iconId)) return;
-  selectedPlayerIcon = iconId;
-  try {
-    localStorage.setItem('chat-battle-player-icon', iconId);
-  } catch (_error) {
-    // The selected icon remains active for this page even when storage is unavailable.
-  }
-  document.querySelectorAll('[data-player-icon]').forEach((button) => {
-    const isSelected = button.dataset.playerIcon === iconId;
-    button.classList.toggle('selected', isSelected);
-    button.setAttribute('aria-pressed', String(isSelected));
-  });
-}
-
-async function startBattle(event) {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = '準備中…';
-  try {
-    const result = await request('/api/battles', {
-      method: 'POST',
-      body: JSON.stringify({ nickname: document.querySelector('#nickname').value, playerIcon: selectedPlayerIcon }),
-    });
-    battle = result.battle;
-    renderBattle();
-  } catch (error) {
-    showToast(error.message);
-    button.disabled = false;
-    button.innerHTML = 'バトル開始 <span>→</span>';
-  }
-}
-
-function renderBattle() {
-  if (!battle) return renderHome();
-  if (battle.finished) return renderResult();
-  const currentExchange = battle.lastExchange && battle.lastExchange.phaseId === battle.phaseId ? battle.lastExchange : null;
-  const transitionNotice = !currentExchange && battle.lastExchange && battle.lastExchange.notice
-    ? '<div class="transition-notice">✦ ' + escapeHtml(battle.lastExchange.notice) + '</div>'
-    : '';
-  const phaseProgress = roundNames.map((name, index) => {
-    const done = index < battle.phaseIndex;
-    const current = index === battle.phaseIndex;
-    return '<div class="progress-step ' + (done ? 'done' : current ? 'current' : '') + '"><span>' +
-      (done ? '✓' : '0' + (index + 1)) + '</span><b>' + escapeHtml(name) + '</b></div>';
-  }).join('<span class="progress-connector"></span>');
-  const animateImpact = impactTurn !== null && currentExchange && currentExchange.turn === impactTurn;
-  const opponentCards = battle.phaseCharacters.map((character) => opponentCard(character, currentExchange, animateImpact)).join('');
-  const log = battle.history.map((entry, index) => exchangeMarkup(entry, index === battle.history.length - 1)).join('');
-  const opening = battle.phaseTurns === 0 ? openingMarkup(battle.phaseCharacters) : '';
-  const recentHint = currentExchange
-    ? '<div class="hint-tags">' + currentExchange.hints.map((hint) => '<span class="hint-tag ' + hintTone(hint.text) + '"><b>' + escapeHtml(hint.name) + '</b> ' + escapeHtml(hint.text) + '</span>').join('') + '</div>'
-    : '<p class="observation-text">' + battle.phaseCharacters.map((character) => escapeHtml(character.openingHint)).join('　·　') + '</p>';
-  const suggestions = getReplySuggestions(battle, currentExchange);
-
-  app.innerHTML = '<div class="site-shell battle-shell"><header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a><div class="battle-top-meta"><span class="score-chip">SCORE <b>' + battle.score + '</b></span><button class="quiet-button" id="quit-button" type="button">あきらめる</button></div></header>' +
-    '<main class="battle-layout"><nav class="round-track" aria-label="対戦進行">' + phaseProgress + '</nav>' +
-    '<section class="battle-heading"><div><p class="card-kicker">' + escapeHtml(battle.phaseTitle) + ' <span class="heading-dot">●</span> TURN ' + (battle.phaseTurns + 1) + '</p><h1>' + escapeHtml(battle.phaseCharacters.length > 1 ? '祖父母タッグ' : battle.phaseCharacters[0].name + '戦') + '</h1></div><div class="turn-counter"><b>' + String(battle.phaseTurns + 1).padStart(2, '0') + '</b><span>/ ' + String(battle.turnLimit).padStart(2, '0') + ' TURN</span></div></section>' +
-    transitionNotice + '<section class="combat-board ' + (battle.phaseCharacters.length > 1 ? 'duo-battle' : '') + '"><div class="player-card ' + (animateImpact && currentExchange.damageTaken ? 'hit-player' : '') + '"><div class="combat-label"><span>YOU</span><b>' + escapeHtml(battle.nickname) + '</b></div><div class="player-avatar">' + playerPortrait('portrait-image', selectedIcon(battle.playerIcon || playerIcons[0].id).label, battle.playerIcon || playerIcons[0].id) + '</div><div class="hp-line"><span>MENTAL HP</span><strong>' + battle.playerHp + '<small> / ' + battle.playerMaxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill player-hp" style="width:' + percent(battle.playerHp, battle.playerMaxHp) + '%"></div></div>' + (animateImpact && currentExchange.damageTaken ? '<span class="damage-number received">−' + currentExchange.damageTaken + '</span>' : '') + '</div>' +
-    '<div class="vs-mark"><span>VS</span></div><div class="opponent-area ' + (battle.phaseCharacters.length > 1 ? 'duo-area' : '') + '">' + opponentCards + '</div></section>' +
-    '<section class="intel-panel"><div class="intel-icon">⌕</div><div class="intel-copy"><div class="intel-title">OBSERVATION <span>弱点の手がかり</span></div>' + recentHint + '</div></section>' +
-    '<section class="exchange-panel"><div class="exchange-header"><span>RECENT EXCHANGE</span><details><summary>過去ログ ' + battle.history.length + '</summary><div class="history-drawer">' + log + '</div></details></div>' + opening +
-    (battle.history.length ? '<div class="exchange-log">' + log + '</div>' : (opening ? '' : '<div class="empty-log"><span>✦</span><p>ひと言で、流れを変えよう。</p></div>')) +
-    (currentExchange ? '<div class="judge-row"><span class="judge-burst">✦</span><span>' + escapeHtml(currentExchange.judgeComment) + '</span>' + (currentExchange.notice ? '<b class="round-notice">' + escapeHtml(currentExchange.notice) + '</b>' : '') + '</div>' : '') + '</section>' +
-    '<form id="turn-form" class="input-dock"><div class="suggestion-picker"><div class="suggestion-heading"><b>切り返しの三択</b><span>選んで入力、自由に調整できます</span></div><div class="suggestion-options" role="group" aria-label="切り返しセリフの候補">' +
-    suggestions.map((line, index) => '<button class="reply-suggestion" type="button" data-suggestion="' + escapeHtml(line) + '" ' + (busy ? 'disabled' : '') + '><span>0' + (index + 1) + '</span><b>' + escapeHtml(line) + '</b></button>').join('') +
-    '</div></div><div class="input-row"><label class="sr-only" for="player-line">あなたのセリフ</label><textarea id="player-line" maxlength="100" rows="1" placeholder="短いひと言で切り返そう…" ' + (busy ? 'disabled' : '') + '></textarea><div class="input-controls"><span id="char-count">0 / 100</span><button class="send-button" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? '判定中…' : '送信 <span>↗</span>') + '</button></div></div></form>' +
-    '<p class="battle-footnote">入力は相手ごとに分析されます。HPとダメージはゲーム側で判定。</p></main></div>';
-  impactTurn = null;
-
-  document.querySelector('#turn-form').addEventListener('submit', sendTurn);
-  document.querySelectorAll('[data-suggestion]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const input = document.querySelector('#player-line');
-      if (!input || busy) return;
-      input.value = button.dataset.suggestion;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
-  });
-  document.querySelector('#quit-button').addEventListener('click', () => {
-    if (window.confirm('この対戦を終了しますか？')) {
-      showToast('対戦を終了しました。');
-      battle = null;
-      renderHome();
-    }
-  });
-  const textarea = document.querySelector('#player-line');
-  const counter = document.querySelector('#char-count');
-  if (textarea) {
-    textarea.addEventListener('input', () => { counter.textContent = [...textarea.value].length + ' / 100'; });
-    textarea.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        document.querySelector('#turn-form').requestSubmit();
-      }
-    });
-    textarea.focus();
-  }
-}
-
-function getReplySuggestions(currentBattle, currentExchange) {
-  const characters = currentBattle.phaseCharacters.filter((character) => !character.defeated);
-  const cueText = currentExchange
-    ? currentExchange.hints.map((hint) => hint.text).filter((text) => text !== '観察中…').join(' ')
-    : '';
-  const openingText = characters.map((character) => character.openingHint + ' ' + character.openingLine).join(' ');
-  const context = cueText || openingText;
-  const duo = characters.length > 1 || currentBattle.phaseId === 'grandparents';
-  let pool;
-
-  if (duo) {
-    const mode = /本音|ごまか|正直|逃げ口上|注意/.test(context) ? 'sincere' : 'steps';
-    pool = replySuggestionPools.grandparents[mode];
-  } else {
-    const id = characters[0]?.id || 'brother';
-    const modes = {
-      brother: /挑発|ムキ|焦|強が|煽り/.test(context) ? 'cool' : 'playful',
-      mother: /言い訳|ごまか|注意|あとで|謝る/.test(context) ? 'honest' : 'concrete',
-      father: /軽口|逃げ|注意|責任|筋/.test(context) ? 'resolve' : 'responsibility',
-    };
-    pool = replySuggestionPools[id]?.[modes[id]] || replySuggestionPools.brother.cool;
-  }
-
-  const openerSeed = characters.map((character) => character.openingLine).join('').split('').reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
-  const rotation = (currentBattle.phaseTurns + currentBattle.phaseIndex + openerSeed) % pool.length;
-  return pool[rotation];
-}
-
-function opponentCard(character, exchange, animateImpact = false) {
-  const currentHit = exchange && exchange.damageDealt.find((hit) => hit.id === character.id);
-  const role = characterRoles[character.id] || '対戦相手';
-  const finalBoss = character.id === 'grandfather' || character.id === 'grandmother';
-  const impactClass = animateImpact && currentHit && currentHit.amount ? ' hit-opponent' : '';
-  return '<article class="opponent-card opponent-' + character.id + impactClass + (character.defeated ? ' defeated' : '') + '"><div class="combat-label"><span>OPPONENT</span><b>' + escapeHtml(character.name) + '</b></div><div class="opponent-avatar"><img class="portrait-image" src="/characters/' + character.id + '.svg" alt="' + escapeHtml(character.name) + '">' + (character.defeated ? '<i>DOWN</i>' : '') + '</div><div class="character-role role-' + character.id + ' ' + (finalBoss ? 'final-boss-role' : '') + '"><span>' + (finalBoss ? 'FINAL BOSS' : 'ROLE') + '</span><b>' + escapeHtml(role) + '</b></div><div class="hp-line"><span>MENTAL HP</span><strong>' + character.hp + '<small> / ' + character.maxHp + '</small></strong></div><div class="hp-track"><div class="hp-fill enemy-hp" style="width:' + percent(character.hp, character.maxHp) + '%"></div></div>' + (animateImpact && currentHit && currentHit.amount ? '<span class="damage-number dealt">−' + currentHit.amount + '</span>' : '') + '</article>';
-}
-
-function openingMarkup(characters) {
-  return '<div class="opening-scene"><div class="opening-heading"><span>ROUND OPENING</span><b>相手の先制セリフ</b></div><div class="opening-lines">' +
-    characters.map((character) => '<article class="opening-line"><img src="/characters/' + character.id + '.svg" alt=""><div><b>' + escapeHtml(character.name) + '</b><p>「' + escapeHtml(character.openingLine) + '」</p></div></article>').join('') +
-    '</div></div>';
-}
-
-function exchangeMarkup(entry, latest) {
-  return '<article class="exchange-turn ' + (latest ? 'latest' : '') + '"><div class="turn-stamp">TURN ' + String(entry.turn).padStart(2, '0') + ' <span>' + escapeHtml(entry.phaseTitle) + '</span></div>' +
-    '<div class="speech player-speech"><b>YOU</b><p>' + escapeHtml(entry.playerLine) + '</p></div>' +
-    entry.opponentLines.map((line) => '<div class="speech enemy-speech"><b>' + escapeHtml(line.name) + '</b><p>' + escapeHtml(line.text) + '</p></div>').join('') +
-    '</article>';
-}
-
-async function sendTurn(event) {
-  event.preventDefault();
-  if (busy || !battle) return;
-  const textarea = document.querySelector('#player-line');
-  const line = textarea.value.trim();
-  if (!line) return showToast('セリフを入力してください。');
-  busy = true;
-  renderBattle();
-  const textareaAfterRender = document.querySelector('#player-line');
-  if (textareaAfterRender) textareaAfterRender.placeholder = '相手がひと言を受け止めている…';
-  try {
-    const result = await request('/api/battles/' + encodeURIComponent(battle.id) + '/turn', {
-      method: 'POST',
-      body: JSON.stringify({ line }),
-    });
-    battle = result.battle;
-    impactTurn = battle.finished ? null : (battle.lastExchange && battle.lastExchange.turn) || null;
-    if (result.rankings) rankings = result.rankings;
-    if (result.warning) showToast(result.warning);
-    busy = false;
-    if (battle.finished) renderResult();
-    else renderBattle();
-  } catch (error) {
-    busy = false;
-    renderBattle();
-    showToast(error.message || 'ターンを処理できませんでした。');
-  }
-}
-
-function renderResult() {
-  const clear = battle.won;
-  const defeatedStages = battle.won ? battle.phaseCount : battle.phaseIndex;
-  const placement = battle.rankPosition ? '#' + battle.rankPosition : (clear ? 'TOP 10外' : '未登録');
-  app.innerHTML = '<div class="site-shell result-shell"><header class="topbar"><a class="brand" href="/" aria-label="ことばバトル ホーム"><span class="brand-mark">KB</span><span>ことばバトル</span></a><button id="home-button" class="quiet-button" type="button">ホームへ</button></header>' +
-    '<main class="result-layout"><div class="result-emblem ' + (clear ? 'clear' : 'failed') + '"><span>' + (clear ? '✦' : '…') + '</span></div><p class="card-kicker">' + (clear ? 'CAMPAIGN COMPLETE' : 'BATTLE OVER') + '</p><h1>' + (clear ? '全員、突破。' : '今回はここまで。') + '</h1><p class="result-copy">' + (clear ? '家族会議を制した。見事な切り返し！' : defeatedStages + ' / 4 ステージ突破。次は言葉を変えて挑もう。') + '</p>' +
-    '<section class="result-score-card"><div><span>FINAL SCORE</span><b>' + battle.score + '</b></div><div><span>RANK</span><b class="grade grade-' + battle.rank + '">' + battle.rank + '</b></div><div><span>LEADERBOARD</span><b class="placement">' + placement + '</b></div></section>' +
-    '<div class="result-actions"><button id="retry-button" class="primary-button" type="button">もう一度挑戦 <span>→</span></button><button id="result-home-button" class="secondary-button" type="button">ホームへ戻る</button></div>' +
-    '<section class="result-ranking"><div class="ranking-heading"><div><div class="card-kicker">HALL OF FAME</div><h2>ランキング</h2></div><span class="rank-icon">✦</span></div>' + rankingMarkup(rankings) + '</section></main></div>';
-  document.querySelector('#retry-button').addEventListener('click', () => renderHome());
-  document.querySelector('#home-button').addEventListener('click', () => renderHome());
-  document.querySelector('#result-home-button').addEventListener('click', () => renderHome());
-}
-
-function rankingMarkup(items) {
-  if (!items || !items.length) return '<div class="ranking-empty">まだ記録はありません。最初のクリアを目指そう。</div>';
-  return '<ol class="ranking-list">' + items.slice(0, 10).map((entry, index) => {
-    const icon = selectedIcon(entry.playerIcon || playerIcons[0].id);
-    return '<li><span class="ranking-place ' + (index < 3 ? 'top-three' : '') + '">' + String(index + 1).padStart(2, '0') + '</span><img class="ranking-avatar" src="/characters/' + icon.file + '" alt="' + escapeHtml(icon.label) + '"><span class="ranking-name">' + escapeHtml(entry.nickname) + '</span><span class="ranking-grade grade-' + escapeHtml(entry.rank) + '">' + escapeHtml(entry.rank) + '</span><b class="ranking-score">' + Number(entry.score).toLocaleString('ja-JP') + '</b></li>';
-  }).join('') + '</ol>';
-}
-
-function hintTone(text) {
-  if (text.includes('◎')) return 'hint-good';
-  if (text.includes('注意')) return 'hint-warning';
-  return 'hint-neutral';
-}
-
-function percent(value, max) {
-  return Math.max(0, Math.min(100, max ? value / max * 100 : 0));
+function initialStats() {
+  return { hp: 80, companions: 0, surprise: 0, courage: 0, wisdom: 0, chaos: 0, affection: 0 };
 }
 
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  return String(value).replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
 }
 
-function showToast(message) {
-  toast.textContent = message;
-  toast.classList.add('visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('visible'), 3600);
+function activeStory() {
+  return stories.find((story) => story.id === activeStoryId) || null;
 }
 
-init();
+function fillTemplate(template, values) {
+  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key) => String(values[key] ?? '…'));
+}
+
+function renderTemplate(template, values) {
+  return escapeHtml(fillTemplate(template, values));
+}
+
+function safeFallback(field) {
+  const samples = Array.isArray(field.samples) ? field.samples : [];
+  const options = [...samples, field.placeholder, 'ふしぎな言葉'];
+  const fallback = options.find((option) => typeof option === 'string'
+    && option.trim()
+    && !unsafeInputPattern.test(option)
+    && !inappropriateInputPattern.test(option));
+  return Array.from(fallback || 'ふしぎな言葉').slice(0, MAX_ANSWER_LENGTH).join('');
+}
+
+function normalizeAnswer(rawValue, field) {
+  let raw;
+  try {
+    raw = String(rawValue ?? '').slice(0, 8000);
+  } catch (_error) {
+    return { value: safeFallback(field), reason: 'invalid' };
+  }
+
+  const value = raw.normalize('NFKC')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (!value) return { value: safeFallback(field), reason: 'empty' };
+  if (unsafeInputPattern.test(value) || inappropriateInputPattern.test(value)) {
+    return { value: safeFallback(field), reason: 'unsafe' };
+  }
+
+  const characters = Array.from(value);
+  if (characters.length > MAX_ANSWER_LENGTH) {
+    return { value: characters.slice(0, MAX_ANSWER_LENGTH).join(''), reason: 'long' };
+  }
+  return { value, reason: '' };
+}
+
+function hasAny(text, pattern) {
+  return pattern.test(text);
+}
+
+function changeStats(values, fields) {
+  const text = Object.values(values).join(' ');
+  const next = { ...stats };
+  const changes = { hp: 0, companions: 0, surprise: 0, courage: 0, wisdom: 0, chaos: 0, affection: 0 };
+  const caring = hasAny(text, /助け|やさ|ありがとう|大切|大事|抱|拾|運ん|返し|ぬって|送って|守|安心|仲直り|分け|笑顔|心配/);
+  const reckless = hasAny(text, /爆発|突撃|無茶|危険|毒|刃|攻撃|火をつけ|戦いを挑|落とし穴|崖/);
+  const romanticWords = hasAny(text, /好き|大好き|愛して|恋人|恋|結婚|ずっと一緒|一緒にいたい|そばにいたい/);
+  const isolated = hasAny(text, /ひとりきり|ひとり|一人きり|誰もいない|だれもいない|独り/);
+
+  if (caring) changes.hp += 4;
+  if (reckless) changes.hp -= 7;
+  if (hasAny(text, /勇気|勇敢|元気|力持ち|力を合わせ|挑戦|立ち向|助け|守|最後まで|飛び込|恐れず|決意/)) changes.courage += 1;
+  if (hasAny(text, /作戦|考え|計画|話し合|相談|交渉|目印|道順|合図|知恵|工夫|約束|仲直り|交換/)
+    || fields.some((field) => ['battlePlan', 'nextStep'].includes(field.id))) changes.wisdom += 1;
+  if (hasAny(text, /カオス|爆発|宇宙|逆さ|しゃべる|空飛ぶ|めちゃくちゃ|とんでも|謎の|巨大|魔法|呪文|早口言葉|奇妙|変身|くるくる/)) changes.chaos += 1;
+  if (hasAny(text, /奇襲|こっそり|隠れ|忍び|不意|罠|びっくり|後ろから|秘密/)) changes.surprise += 1;
+  if (caring || hasAny(text, /友だち|友達|一緒|いっしょ|好き|愛|恋|ありがとう/)) changes.affection += 1;
+  if (romanticWords) changes.affection += 2;
+  if (hasAny(text, /ばか|きらい|無視|怒鳴|置き去り|だます|裏切/)) changes.affection -= 1;
+  if (hasAny(text, /正面から|堂々と|正々堂々/)) changes.surprise -= 1;
+  if (hasAny(text, /王道|慎重に|落ち着いて|順序よく/)) changes.chaos -= 1;
+
+  const companionFieldIds = ['newAlly', 'rescuedFriend', 'forestFriend', 'waitingPerson', 'dancePartner'];
+  const newMembers = fields
+    .filter((field) => companionFieldIds.includes(field.id))
+    .map((field) => values[field.id]?.trim())
+    .filter((name) => name && !/ひとり|誰もいない|だれもいない|独り/.test(name));
+  for (const name of newMembers) {
+    if (!partyMembers.includes(name) && partyMembers.length < 8) partyMembers.push(name);
+  }
+  if (isolated && newMembers.length === 0 && partyMembers.length > 0) partyMembers.pop();
+  if (newMembers.length === 0 && !isolated && hasAny(text, /仲間|友だち|友達|一緒|いっしょ|協力|助け合/)
+    && !partyMembers.includes('心を合わせた仲間')) partyMembers.push('心を合わせた仲間');
+  next.companions = partyMembers.length;
+
+  for (const key of ['hp', 'surprise', 'courage', 'wisdom', 'chaos', 'affection']) {
+    const max = key === 'hp' ? 100 : 10;
+    next[key] = Math.max(0, Math.min(max, next[key] + changes[key]));
+    changes[key] = next[key] - stats[key];
+  }
+  changes.companions = next.companions - stats.companions;
+  stats = next;
+  return Object.fromEntries(Object.entries(changes).filter(([, amount]) => amount !== 0));
+}
+
+function renderStatusPanel() {
+  const attributes = [
+    ['companions', stats.companions + '人'], ['surprise', stats.surprise + ' / 10'],
+    ['courage', stats.courage + ' / 10'], ['wisdom', stats.wisdom + ' / 10'],
+    ['chaos', stats.chaos + ' / 10'], ['affection', stats.affection + ' / 10'],
+  ];
+  return '<aside class="status-panel" aria-label="冒険ステータス"><div class="hp-status"><div class="hp-status-heading"><span>HP</span><strong>' + stats.hp + '<small> / 100</small></strong></div><div class="hp-track" role="progressbar" aria-label="HP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + stats.hp + '"><span style="width:' + stats.hp + '%"></span></div></div><div class="status-grid">' +
+    attributes.map(([key, value]) => '<div class="status-chip status-' + key + '"><span>' + escapeHtml(statLabels[key]) + '</span><strong>' + escapeHtml(value) + '</strong>' + (key === 'affection' ? '<i style="width:' + (stats.affection * 10) + '%"></i>' : '') + '</div>').join('') +
+    '</div><p class="party-roster"><span>同行：</span>' + (partyMembers.length ? partyMembers.map((name) => '<b>' + escapeHtml(name) + '</b>').join('') : '<small>まだいません</small>') + '</p></aside>';
+}
+
+function renderStatChanges(changes) {
+  const entries = Object.entries(changes);
+  if (!entries.length) return '<div class="stat-change-note">今回はステータスに変化なし</div>';
+  return '<div class="stat-change-note"><span>今回の変化</span>' + entries.map(([key, amount]) => '<b class="change-' + (amount > 0 ? 'up' : 'down') + '">' + escapeHtml(statLabels[key]) + ' ' + (amount > 0 ? '+' : '') + amount + '</b>').join('') + '</div>';
+}
+
+function determineEnding(story) {
+  const answerText = Object.values(storyAnswers).join(' ');
+  const target = storyAnswers[story.romanceTargetField] || '';
+  const romanceIntent = hasAny(answerText, /好き|大好き|愛して|恋人|恋|結婚|ずっと一緒|一緒にいたい|そばにいたい/);
+  const romanticTarget = hasAny(target, /恋人|好きな人|愛する人|運命の人|王子|王女|乙姫|人魚|幼なじみ|姫/);
+
+  if (stats.affection >= 6 && romanceIntent && romanticTarget) {
+    return { type: '恋愛エンド', title: '運命を結んだふたり', description: '好感度が高まり、特別な相手への想いが物語を結びました。', icon: '♡' };
+  }
+  if (stats.chaos >= 4) {
+    return { type: 'カオスエンド', title: '予想外が伝説になった', description: '型破りな言葉が連なり、おとぎ話は前代未聞の結末へ。', icon: '☄' };
+  }
+  if (stats.wisdom >= 2 && hasAny(answerText, /仲直り|話し合|交渉|相談|和解|約束|交換|協力/)) {
+    return { type: '交渉エンド', title: 'みんなで結んだ約束', description: '知恵と言葉で相手と向き合い、争いのない結末を選びました。', icon: '✦' };
+  }
+  return { type: '王道エンド', title: '物語を導く勇者', description: '仲間と勇気を胸に、まっすぐ物語を結びました。', icon: '⚔' };
+}
+
+function render() {
+  const story = activeStory();
+  if (!story) return renderHome();
+  if (sceneIndex >= story.scenes.length) return renderComplete(story);
+  return renderScene(story);
+}
+
+function renderHeader(backLabel = '書庫へ戻る') {
+  return '<header class="topbar"><button class="brand" type="button" data-home><span class="brand-mark" aria-hidden="true">栞</span><span>ことばの旅</span></button>' +
+    (activeStoryId ? '<button class="text-button" type="button" data-home>' + escapeHtml(backLabel) + '<span aria-hidden="true"> ↗</span></button>' : '<span class="topbar-note">おとぎ話リライトRPG</span>') +
+    '</header>';
+}
+
+function renderHome() {
+  activeStoryId = null;
+  const cards = stories.map((story, index) => '<button class="story-card story-' + escapeHtml(story.id) + '" type="button" data-story="' + escapeHtml(story.id) + '">' +
+    '<span class="story-card-art"><span class="story-number">0' + (index + 1) + '</span><span class="story-emblem" aria-hidden="true">' + escapeHtml(story.emblem) + '</span><span class="card-sparkle" aria-hidden="true">✦</span></span>' +
+    '<span class="story-card-body"><span class="story-category">' + escapeHtml(story.category) + '</span><strong>' + escapeHtml(story.title) + '</strong><span class="story-subtitle">' + escapeHtml(story.subtitle) + '</span><span class="story-description">' + escapeHtml(story.description) + '</span><span class="story-card-bottom"><span>' + story.scenes.length + ' SCENES</span><span class="card-arrow" aria-hidden="true">→</span></span></span></button>').join('');
+
+  app.innerHTML = '<div class="site-shell">' + renderHeader() +
+    '<main class="home-main"><section class="hero"><div class="hero-copy"><p class="eyebrow"><span></span> YOUR WORDS, YOUR TALE <span></span></p><h1>物語のつづきを、<br><em>あなたの言葉で。</em></h1><p class="hero-description">おなじみのおとぎ話をひらいて、場面の言葉を書き換えよう。<br>入力した言葉から、物語の景色が変わります。</p></div><div class="hero-decoration" aria-hidden="true"><span class="moon"></span><span class="hill hill-back"></span><span class="hill hill-front"></span><span class="hero-book">✦</span></div></section>' +
+    '<section class="library-section"><div class="section-heading"><div><p class="section-kicker">THE STORY BOOKS</p><h2>どの物語を旅する？</h2></div><span class="book-count">' + String(stories.length).padStart(2, '0') + '冊の物語</span></div><div class="story-grid">' + cards + '</div></section>' +
+    '<aside class="how-to"><span class="how-to-icon" aria-hidden="true">✎</span><p><strong>あそびかた</strong><span>（ ）に言葉を入れて進みます。書いた言葉は次の場面にも登場し、ステータスやエンディングも変化。好感度と相手の条件を満たすと恋愛エンドへ。迷ったら三択サンプルか「おまかせ」を使えます。</span></p><span class="how-to-step">えらぶ <b>→</b> 書き換える <b>→</b> 読み進める</span></aside></main>' +
+    '<footer class="site-footer"><span>ページをめくれば、まだ知らない物語。</span><span>TALES REWRITTEN BY YOU</span></footer></div>';
+
+  app.querySelectorAll('[data-story]').forEach((button) => {
+    button.addEventListener('click', () => startStory(button.dataset.story));
+  });
+}
+
+function startStory(storyId) {
+  if (!stories.some((story) => story.id === storyId)) return;
+  activeStoryId = storyId;
+  sceneIndex = 0;
+  storyAnswers = {};
+  hasRewritten = false;
+  stats = initialStats();
+  partyMembers = [];
+  rewriteHistory = [];
+  lastStatChanges = {};
+  lastInputNotice = '';
+  render();
+}
+
+function renderPassage(scene, values) {
+  const fields = new Map(scene.fields.map((field) => [field.id, field]));
+  return scene.passage.split(/(\{[A-Za-z0-9_]+\})/g).map((part) => {
+    const match = part.match(/^\{([A-Za-z0-9_]+)\}$/);
+    if (!match) return escapeHtml(part);
+    const field = fields.get(match[1]);
+    if (!field) return values[match[1]] === undefined ? escapeHtml(part) : escapeHtml(values[match[1]]);
+    return '<input class="blank-input" type="text" name="' + escapeHtml(field.id) + '" data-answer-field="' + escapeHtml(field.id) + '" maxlength="2000" placeholder="（　　）" aria-label="' + escapeHtml(field.label) + '">';
+  }).join('');
+}
+
+function renderFieldHelpers(fields) {
+  return fields.map((field) => '<div class="answer-helper"><div class="answer-helper-heading"><span class="answer-field-label">' + escapeHtml(field.label) + '<small>例：' + escapeHtml(field.placeholder) + '</small></span><button class="sample-toggle" type="button" data-sample-toggle="' + escapeHtml(field.id) + '" aria-expanded="false" aria-controls="samples-' + escapeHtml(field.id) + '">おまかせ／三択サンプル <span aria-hidden="true">▾</span></button></div>' +
+    '<div class="sample-panel" id="samples-' + escapeHtml(field.id) + '" data-sample-panel="' + escapeHtml(field.id) + '" hidden><button class="auto-sample" type="button" data-pick-random="' + escapeHtml(field.id) + '">✦ おまかせ</button><div class="sample-options">' + field.samples.map((sample, index) => '<button type="button" data-pick-sample="' + escapeHtml(field.id) + '" data-sample-value="' + escapeHtml(sample) + '"><span>0' + (index + 1) + '</span>' + escapeHtml(sample) + '</button>').join('') + '</div></div></div>').join('');
+}
+
+function renderScene(story) {
+  const scene = story.scenes[sceneIndex];
+  const progress = story.scenes.map((_item, index) => '<span class="progress-dot ' + (index < sceneIndex ? 'done' : index === sceneIndex ? 'current' : '') + '" aria-label="場面 ' + (index + 1) + '"></span>').join('');
+  const sceneContent = hasRewritten
+    ? '<div class="rewritten-result"><span class="result-label">あなたのことば</span><p>' + renderTemplate(scene.passage, storyAnswers) + '</p><span class="result-sparkle" aria-hidden="true">✦</span></div>' +
+      '<div class="scene-reaction"><span>物語のつづき</span><p>' + renderTemplate(scene.reaction, storyAnswers) + '</p></div>' +
+      renderStatChanges(lastStatChanges) +
+      (lastInputNotice ? '<p class="input-fallback-notice" role="status">' + escapeHtml(lastInputNotice) + '</p>' : '') +
+      '<button class="primary-button" type="button" data-next>' + (sceneIndex + 1 === story.scenes.length ? '物語の結末へ' : '次の場面へ') + '<span aria-hidden="true">→</span></button>'
+    : '<form class="rewrite-form" id="rewrite-form"><p class="rewrite-instruction">（ ）に入る言葉を考えてみよう。好きな言葉を入力できます。</p><div class="sentence-editor">' + renderPassage(scene, storyAnswers) + '</div><div class="answer-helpers">' + renderFieldHelpers(scene.fields) + '</div><div class="rewrite-controls"><span>各欄40文字まで</span><button class="primary-button" type="submit">この言葉で物語をつづる<span aria-hidden="true">→</span></button></div></form>';
+
+  app.innerHTML = '<div class="site-shell story-shell">' + renderHeader() + '<main class="story-main">' +
+    '<div class="story-toolbar"><span class="story-label"><span aria-hidden="true">' + escapeHtml(story.emblem) + '</span> ' + escapeHtml(story.title) + '</span><span class="scene-count">SCENE ' + String(sceneIndex + 1).padStart(2, '0') + ' / ' + String(story.scenes.length).padStart(2, '0') + '</span></div>' +
+    '<div class="progress-track" aria-label="物語の進行">' + progress + '</div>' + renderStatusPanel() +
+    '<section class="scene-card"><div class="scene-art scene-art-' + escapeHtml(story.id) + '"><span class="scene-location">' + escapeHtml(scene.place) + '</span><span class="scene-emblem" aria-hidden="true">' + escapeHtml(story.emblem) + '</span><span class="scene-art-glow" aria-hidden="true"></span></div><div class="scene-content"><p class="scene-index">PAGE ' + String(sceneIndex + 1).padStart(2, '0') + '</p><h1>' + escapeHtml(scene.title) + '</h1><p class="scene-opening">' + renderTemplate(scene.opening, storyAnswers) + '</p>' + sceneContent + '</div></section>' +
+    '<div class="story-bottom"><span>✦ <span>この物語はあなたの言葉で変わっていきます。</span></span><button class="quiet-link" type="button" data-home>物語をえらび直す</button></div></main><footer class="site-footer"><span> ' + escapeHtml(story.title) + '</span><span>SCENE ' + String(sceneIndex + 1).padStart(2, '0') + '</span></footer></div>';
+
+  app.querySelectorAll('[data-home]').forEach((button) => button.addEventListener('click', renderHome));
+  bindSampleControls(scene.fields);
+  const form = app.querySelector('#rewrite-form');
+  if (form) {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const values = {};
+      const notices = new Set();
+      const inputs = [...form.querySelectorAll('[data-answer-field]')];
+      scene.fields.forEach((field) => {
+        const input = inputs.find((item) => item.dataset.answerField === field.id);
+        const normalized = normalizeAnswer(input?.value, field);
+        values[field.id] = normalized.value;
+        if (normalized.reason) notices.add(normalized.reason);
+      });
+      const nextAnswers = { ...storyAnswers, ...values };
+      lastStatChanges = changeStats(values, scene.fields);
+      const noticeText = {
+        empty: '空欄はサンプルの言葉で補いました。',
+        long: '長文は40文字以内に整えました。',
+        unsafe: '不適切またはHTML等の危険な文字列は、安全なサンプルに置き換えました。',
+        invalid: '読み取れない入力はサンプルに置き換えました。',
+      };
+      lastInputNotice = [...notices].map((reason) => noticeText[reason]).join(' ');
+      rewriteHistory.push({
+        title: scene.title,
+        passage: fillTemplate(scene.passage, nextAnswers),
+        reaction: fillTemplate(scene.reaction, nextAnswers),
+        answers: scene.fields.map((field) => ({ label: field.label, value: values[field.id] })),
+        changes: { ...lastStatChanges },
+      });
+      storyAnswers = nextAnswers;
+      hasRewritten = true;
+      render();
+    });
+  }
+  const nextButton = app.querySelector('[data-next]');
+  if (nextButton) {
+    nextButton.addEventListener('click', () => {
+      sceneIndex += 1;
+      hasRewritten = false;
+      lastStatChanges = {};
+      lastInputNotice = '';
+      render();
+    });
+  }
+}
+
+function bindSampleControls(fields) {
+  app.querySelectorAll('[data-sample-toggle]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const fieldId = button.dataset.sampleToggle;
+      const panel = app.querySelector('[data-sample-panel="' + fieldId + '"]');
+      const shouldOpen = panel.hidden;
+      app.querySelectorAll('[data-sample-panel]').forEach((otherPanel) => { otherPanel.hidden = true; });
+      app.querySelectorAll('[data-sample-toggle]').forEach((otherButton) => otherButton.setAttribute('aria-expanded', 'false'));
+      panel.hidden = !shouldOpen;
+      button.setAttribute('aria-expanded', String(shouldOpen));
+    });
+  });
+
+  app.querySelectorAll('[data-pick-sample], [data-pick-random]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const fieldId = button.dataset.pickSample || button.dataset.pickRandom;
+      const field = fields.find((item) => item.id === fieldId);
+      const value = button.dataset.pickSample
+        ? button.dataset.sampleValue
+        : field.samples[Math.floor(Math.random() * field.samples.length)];
+      const input = [...app.querySelectorAll('[data-answer-field]')].find((item) => item.dataset.answerField === fieldId);
+      input.value = value;
+      input.focus();
+      app.querySelector('[data-sample-panel="' + fieldId + '"]').hidden = true;
+      app.querySelector('[data-sample-toggle="' + fieldId + '"]').setAttribute('aria-expanded', 'false');
+    });
+  });
+}
+
+function renderComplete(story) {
+  const ending = determineEnding(story);
+  const summaries = rewriteHistory.map((entry, index) => '<article class="summary-entry"><div class="summary-number">' + String(index + 1).padStart(2, '0') + '</div><div class="summary-body"><p class="summary-location">SCENE ' + String(index + 1).padStart(2, '0') + '</p><h3>' + escapeHtml(entry.title) + '</h3><p class="summary-passage">' + escapeHtml(entry.passage) + '</p><p class="summary-reaction">' + escapeHtml(entry.reaction) + '</p><div class="summary-answers">' + entry.answers.map((answer) => '<span><small>' + escapeHtml(answer.label) + '</small><b>' + escapeHtml(answer.value) + '</b></span>').join('') + '</div>' + renderStatChanges(entry.changes) + '</div></article>').join('');
+  app.innerHTML = '<div class="site-shell story-shell">' + renderHeader('書庫へ戻る') + '<main class="ending-main"><section class="ending-hero"><div class="ending-emblem" aria-hidden="true">' + escapeHtml(ending.icon) + '</div><p class="eyebrow"><span></span> ' + escapeHtml(story.title) + ' · THE END <span></span></p><p class="ending-type">' + escapeHtml(ending.type) + '</p><h1>' + escapeHtml(ending.title) + '</h1><p class="ending-description">' + escapeHtml(ending.description) + '</p>' + renderStatusPanel() + '</section><section class="summary-section"><div class="summary-heading"><div><p class="section-kicker">YOUR REWRITTEN TALE</p><h2>今回の書き換えあらすじ</h2></div><span>' + rewriteHistory.length + ' SCENES</span></div><div class="summary-list">' + summaries + '</div></section><button class="primary-button ending-home" type="button" data-home>ほかの物語をえらぶ<span aria-hidden="true">→</span></button></main><footer class="site-footer"><span>ページをめくれば、まだ知らない物語。</span><span>' + escapeHtml(ending.type) + '</span></footer></div>';
+  app.querySelectorAll('[data-home]').forEach((button) => button.addEventListener('click', renderHome));
+}
+
+renderHome();

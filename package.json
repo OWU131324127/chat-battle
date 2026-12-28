@@ -1,9 +1,9 @@
 {
-  "name": "chat-battle",
+  "name": "fairy-tale-rewrite-rpg",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Short-form family conversation battle game",
+  "description": "A small story rewrite RPG built around classic fairy tales",
   "engines": {
     "node": ">=20"
   },
@@ -12,8 +12,6 @@
     "dev": "node --watch server.js"
   },
   "dependencies": {
-    "dotenv": "^16.6.1",
-    "express": "^5.1.0",
-    "openai": "^6.0.0"
+    "express": "^5.1.0"
   }
 }
