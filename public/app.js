@@ -5,23 +5,147 @@ let activeStoryId = null;
 let sceneIndex = 0;
 let storyAnswers = {};
 let hasRewritten = false;
-let stats = initialStats();
-let partyMembers = [];
 let rewriteHistory = [];
-let lastStatChanges = {};
 let lastInputNotice = '';
+let earlyEnding = null;
+let aiGenerationNotice = '';
 
 const MAX_ANSWER_LENGTH = 40;
 const unsafeInputPattern = /[<>]|&(?:lt|gt|#0*60|#x0*3c);|javascript\s*:|data\s*:\s*text\/html|on[a-z]+\s*=/i;
 const inappropriateInputPattern = /死ね|殺す|殺せ|ぶっ殺|くたばれ|消えろ|ばか|バカ|あほ|アホ|くそ|クソ|強姦|レイプ|セックス|性器|ちんこ|まんこ|\b(?:fuck|shit|bitch|asshole|cunt)\b/i;
 
-const statLabels = {
-  hp: 'HP', companions: '仲間', surprise: '奇襲力', courage: '勇気',
-  wisdom: '知恵', chaos: 'カオス度', affection: '好感度',
+const intentPatterns = {
+  care: /助け|やさ|ありがとう|大切|大事|抱|拾|運ん|返|ぬっ|送|守|安心|仲直り|分け|笑顔|心配|そっと|ていねい/,
+  bold: /突撃|正面|堂々|立ち向|飛び込|挑戦|攻め|無茶|大胆|勢い|一気に|走って|急いで|追い払|戦い|怒鳴|拒|置き去り|倒して/,
+  clever: /作戦|考え|計画|話し合|相談|交渉|目印|道順|合図|知恵|工夫|約束|謎|手がかり|調べ|地図|鍵|本(?:を|で|に|から|と|の)|眼鏡|望遠鏡|道具|交換|杖|傘|鏡|笛|鈴|ランプ|ロープ|縄|網/,
+  stealth: /こっそり|隠れ|忍び|不意|罠|びっくり|後ろから|秘密|静かに|気配を消|そっと忍/,
+  chaos: /カオス|ネタ|ギャグ|ふざけ|ダジャレ|大喜利|おなら|うんち|爆発|宇宙|逆さ|しゃべる|空飛ぶ|めちゃくちゃ|とんでも|謎の|巨大|早口言葉|奇妙|変身|くるくる|巨大なプリン|踊るきのこ/,
+  affection: /好き|大好き|愛して|恋人|恋|結婚|ずっと一緒|一緒にいたい|そばにいたい|会いたい/,
+  curious: /探|旅|冒険|見つ|のぞ|初めて|遠く|向か|行ってみ|好奇心|未知|新しい|発見/,
 };
 
-function initialStats() {
-  return { hp: 80, companions: 0, surprise: 0, courage: 0, wisdom: 0, chaos: 0, affection: 0 };
+const intentText = {
+  care: '相手を思いやった選択が伝わり、張りつめていた空気がやわらぎました。',
+  bold: '思い切った一歩が、その場の流れを大きく動かしました。',
+  clever: '工夫の効いた選択が、次につながる手がかりを残しました。',
+  stealth: '気配をひそめたことで、まだ誰にも気づかれていません。',
+  chaos: '思いもよらない展開に、物語はいつもと違う方向へ転がり始めました。',
+  affection: 'まっすぐな想いが伝わり、相手との距離が少し縮まりました。',
+  curious: '好奇心が新しい発見につながり、次の道が見えてきました。',
+};
+
+const continuationText = {
+  care: '相手への気づかいが伝わり、その場の緊張がほどけました。',
+  bold: '思い切った行動に、周囲も思わず息をのみます。',
+  clever: 'ちょっとした工夫が功を奏し、先へ進む手がかりが見つかりました。',
+  stealth: '静かな立ち回りのおかげで、誰にも見つからず先へ進めそうです。',
+  chaos: '予想外の騒ぎに巻き込まれ、物語の流れが一変しました。',
+  affection: '想いが届き、相手の表情にも親しみが浮かびました。',
+  curious: '気になったものを確かめると、次へつながる発見がありました。',
+};
+
+function classifyIntent(values) {
+  const text = Object.values(values).join(' ');
+  const matches = Object.entries(intentPatterns)
+    .filter(([, pattern]) => pattern.test(text))
+    .map(([intent]) => intent);
+  const priority = ['chaos', 'affection', 'stealth', 'bold', 'clever', 'care', 'curious'];
+  return priority.find((intent) => matches.includes(intent)) || 'curious';
+}
+
+function buildStorySummary() {
+  return rewriteHistory.map((entry, index) => [
+    '場面' + (index + 1) + '「' + entry.title + '」',
+    entry.passage,
+    entry.reaction,
+    entry.aiSceneText ? '続き: ' + entry.aiSceneText : '',
+  ].filter(Boolean).join('\n')).join('\n').slice(-3200);
+}
+
+async function requestStoryContinuation(story, scene, values, nextAnswers) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 10500);
+  const nextScene = story.scenes[sceneIndex + 1];
+
+  try {
+    const response = await fetch('/api/story/continue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        storyTitle: story.title,
+        storySoFar: buildStorySummary(),
+        currentScene: {
+          index: sceneIndex + 1,
+          title: scene.title,
+          place: scene.place,
+          opening: fillTemplate(scene.opening, nextAnswers),
+          text: fillTemplate(scene.passage, nextAnswers),
+          isFinalScene: !nextScene,
+        },
+        nextScene: nextScene ? {
+          title: nextScene.title,
+          place: nextScene.place,
+          opening: fillTemplate(nextScene.opening, nextAnswers),
+        } : null,
+        answers: scene.fields.map((field) => ({ label: field.label, value: values[field.id] })),
+      }),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (typeof data.sceneText !== 'string' || !data.sceneText.trim() || typeof data.isEnding !== 'boolean') return null;
+    if (data.isEnding && (typeof data.endingTitle !== 'string' || typeof data.endingReason !== 'string')) return null;
+    return {
+      sceneText: Array.from(data.sceneText.trim()).slice(0, 110).join(''),
+      isEnding: data.isEnding,
+      endingTitle: typeof data.endingTitle === 'string' ? Array.from(data.endingTitle.trim()).slice(0, 48).join('') : '',
+      endingReason: typeof data.endingReason === 'string' ? Array.from(data.endingReason.trim()).slice(0, 110).join('') : '',
+    };
+  } catch (_error) {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function findIntermediateEnding(values) {
+  const text = Object.values(values).join(' ');
+  const deniedEscape = /逃げない|逃げず|逃げるつもりはない|逃走を防/;
+  const deniedRisk = /無茶(?:は|を)?しない|無茶を避け|爆発(?:を)?止め|爆発させない|火を消|火をつけない|崖から飛び降りない/;
+  const deniedReconciliation = /仲直りしない|和解しない|話し合わない|謝らない/;
+  const deniedProvocation = /挑発しない|からかわない|煽らない|けんかを売らない/;
+
+  if (hasAny(text, /即エンド/)) {
+    return { type: '即エンド', title: 'ここで物語の幕を閉じる', description: '物語をすぐ終える選択をしたため、冒険はこの場で完結しました。', icon: '✦' };
+  }
+  if (hasAny(text, /即クリア|一瞬で解決|一発で解決|全部解決/)) {
+    return { type: '即クリア', title: '最短ルートで大団円', description: '一気に問題を解決して目的を果たし、物語はここで幕を閉じました。', icon: '✦' };
+  }
+  if (!hasAny(text, deniedReconciliation) && hasAny(text, /仲直り|和解|謝る|謝って|謝罪|ごめん|話し合|手を取り合|許し合/)) {
+    return { type: '和解エンド', title: 'わかり合って冒険完了', description: '和解の言葉で争いが解けました。みんなで目的を果たし、旅を終えます。', icon: '♡' };
+  }
+  if (!hasAny(text, deniedEscape) && hasAny(text, /逃げ|逃走|撤退|立ち去|冒険をやめ|旅をやめ|ここから帰る/)) {
+    return { type: '逃走エンド', title: 'ここで旅を切り上げる', description: '危険から離れる選択をしたため、主人公は旅をやめて帰路につきました。', icon: '↩' };
+  }
+  if (hasAny(text, /珍エンド|ネタ|ギャグ|ダジャレ|だじゃれ|大喜利|おなら|うんち|早口言葉|変な歌|ふざけ/)) {
+    return { type: '珍エンド', title: '笑いが止まらず幕引き', description: '思わぬネタが大うけ。みんなが笑い疲れ、冒険は珍妙な大団円を迎えました。', icon: '☄' };
+  }
+  if (!hasAny(text, deniedProvocation) && hasAny(text, /挑発|からか|煽|けんかを売|怒鳴/)) {
+    return { type: '挑発エンド', title: 'その場で決着', description: '挑発の言葉が勝負を呼び、決着がついたところで物語も幕を閉じました。', icon: '⚔' };
+  }
+  if (!hasAny(text, deniedRisk) && hasAny(text, /無茶|無謀|自爆|爆発|火をつけ|崖から飛び/)) {
+    return { type: '無茶エンド', title: '勢い余って大騒ぎ', description: '無茶な行動が思わぬ騒ぎを呼び、旅はここで大団円（？）を迎えました。', icon: '☄' };
+  }
+  return null;
+}
+
+function renderContinuation(scene) {
+  if (sceneIndex === 0 || !rewriteHistory.length) return '';
+  const previousEntry = rewriteHistory[rewriteHistory.length - 1];
+  const continuation = previousEntry.aiSceneText
+    || scene.continuations?.[previousEntry.intent]
+    || continuationText[previousEntry.intent];
+  return '<span class="scene-continuation">' + escapeHtml(continuation) + ' </span>';
 }
 
 function escapeHtml(value) {
@@ -80,89 +204,41 @@ function hasAny(text, pattern) {
   return pattern.test(text);
 }
 
-function changeStats(values, fields) {
-  const text = Object.values(values).join(' ');
-  const next = { ...stats };
-  const changes = { hp: 0, companions: 0, surprise: 0, courage: 0, wisdom: 0, chaos: 0, affection: 0 };
-  const caring = hasAny(text, /助け|やさ|ありがとう|大切|大事|抱|拾|運ん|返し|ぬって|送って|守|安心|仲直り|分け|笑顔|心配/);
-  const reckless = hasAny(text, /爆発|突撃|無茶|危険|毒|刃|攻撃|火をつけ|戦いを挑|落とし穴|崖/);
-  const romanticWords = hasAny(text, /好き|大好き|愛して|恋人|恋|結婚|ずっと一緒|一緒にいたい|そばにいたい/);
-  const isolated = hasAny(text, /ひとりきり|ひとり|一人きり|誰もいない|だれもいない|独り/);
-
-  if (caring) changes.hp += 4;
-  if (reckless) changes.hp -= 7;
-  if (hasAny(text, /勇気|勇敢|元気|力持ち|力を合わせ|挑戦|立ち向|助け|守|最後まで|飛び込|恐れず|決意/)) changes.courage += 1;
-  if (hasAny(text, /作戦|考え|計画|話し合|相談|交渉|目印|道順|合図|知恵|工夫|約束|仲直り|交換/)
-    || fields.some((field) => ['battlePlan', 'nextStep'].includes(field.id))) changes.wisdom += 1;
-  if (hasAny(text, /カオス|爆発|宇宙|逆さ|しゃべる|空飛ぶ|めちゃくちゃ|とんでも|謎の|巨大|魔法|呪文|早口言葉|奇妙|変身|くるくる/)) changes.chaos += 1;
-  if (hasAny(text, /奇襲|こっそり|隠れ|忍び|不意|罠|びっくり|後ろから|秘密/)) changes.surprise += 1;
-  if (caring || hasAny(text, /友だち|友達|一緒|いっしょ|好き|愛|恋|ありがとう/)) changes.affection += 1;
-  if (romanticWords) changes.affection += 2;
-  if (hasAny(text, /ばか|きらい|無視|怒鳴|置き去り|だます|裏切/)) changes.affection -= 1;
-  if (hasAny(text, /正面から|堂々と|正々堂々/)) changes.surprise -= 1;
-  if (hasAny(text, /王道|慎重に|落ち着いて|順序よく/)) changes.chaos -= 1;
-
-  const companionFieldIds = ['newAlly', 'rescuedFriend', 'forestFriend', 'waitingPerson', 'dancePartner'];
-  const newMembers = fields
-    .filter((field) => companionFieldIds.includes(field.id))
-    .map((field) => values[field.id]?.trim())
-    .filter((name) => name && !/ひとり|誰もいない|だれもいない|独り/.test(name));
-  for (const name of newMembers) {
-    if (!partyMembers.includes(name) && partyMembers.length < 8) partyMembers.push(name);
-  }
-  if (isolated && newMembers.length === 0 && partyMembers.length > 0) partyMembers.pop();
-  if (newMembers.length === 0 && !isolated && hasAny(text, /仲間|友だち|友達|一緒|いっしょ|協力|助け合/)
-    && !partyMembers.includes('心を合わせた仲間')) partyMembers.push('心を合わせた仲間');
-  next.companions = partyMembers.length;
-
-  for (const key of ['hp', 'surprise', 'courage', 'wisdom', 'chaos', 'affection']) {
-    const max = key === 'hp' ? 100 : 10;
-    next[key] = Math.max(0, Math.min(max, next[key] + changes[key]));
-    changes[key] = next[key] - stats[key];
-  }
-  changes.companions = next.companions - stats.companions;
-  stats = next;
-  return Object.fromEntries(Object.entries(changes).filter(([, amount]) => amount !== 0));
-}
-
-function renderStatusPanel() {
-  const attributes = [
-    ['companions', stats.companions + '人'], ['surprise', stats.surprise + ' / 10'],
-    ['courage', stats.courage + ' / 10'], ['wisdom', stats.wisdom + ' / 10'],
-    ['chaos', stats.chaos + ' / 10'], ['affection', stats.affection + ' / 10'],
-  ];
-  return '<aside class="status-panel" aria-label="冒険ステータス"><div class="hp-status"><div class="hp-status-heading"><span>HP</span><strong>' + stats.hp + '<small> / 100</small></strong></div><div class="hp-track" role="progressbar" aria-label="HP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + stats.hp + '"><span style="width:' + stats.hp + '%"></span></div></div><div class="status-grid">' +
-    attributes.map(([key, value]) => '<div class="status-chip status-' + key + '"><span>' + escapeHtml(statLabels[key]) + '</span><strong>' + escapeHtml(value) + '</strong>' + (key === 'affection' ? '<i style="width:' + (stats.affection * 10) + '%"></i>' : '') + '</div>').join('') +
-    '</div><p class="party-roster"><span>同行：</span>' + (partyMembers.length ? partyMembers.map((name) => '<b>' + escapeHtml(name) + '</b>').join('') : '<small>まだいません</small>') + '</p></aside>';
-}
-
-function renderStatChanges(changes) {
-  const entries = Object.entries(changes);
-  if (!entries.length) return '<div class="stat-change-note">今回はステータスに変化なし</div>';
-  return '<div class="stat-change-note"><span>今回の変化</span>' + entries.map(([key, amount]) => '<b class="change-' + (amount > 0 ? 'up' : 'down') + '">' + escapeHtml(statLabels[key]) + ' ' + (amount > 0 ? '+' : '') + amount + '</b>').join('') + '</div>';
-}
-
 function determineEnding(story) {
   const answerText = Object.values(storyAnswers).join(' ');
   const target = storyAnswers[story.romanceTargetField] || '';
+  const counts = rewriteHistory.reduce((result, entry) => {
+    result[entry.intent] = (result[entry.intent] || 0) + 1;
+    return result;
+  }, {});
   const romanceIntent = hasAny(answerText, /好き|大好き|愛して|恋人|恋|結婚|ずっと一緒|一緒にいたい|そばにいたい/);
   const romanticTarget = hasAny(target, /恋人|好きな人|愛する人|運命の人|王子|王女|乙姫|人魚|幼なじみ|姫/);
 
-  if (stats.affection >= 6 && romanceIntent && romanticTarget) {
-    return { type: '恋愛エンド', title: '運命を結んだふたり', description: '好感度が高まり、特別な相手への想いが物語を結びました。', icon: '♡' };
+  if (romanceIntent && romanticTarget) {
+    return { type: '想いを結ぶエンド', title: 'ふたりで選んだ未来', description: '相手を大切に思う気持ちを言葉にし、ふたりらしい結末を迎えました。', icon: '♡' };
   }
-  if (stats.chaos >= 4) {
-    return { type: 'カオスエンド', title: '予想外が伝説になった', description: '型破りな言葉が連なり、おとぎ話は前代未聞の結末へ。', icon: '☄' };
+  if ((counts.chaos || 0) >= 2) {
+    return { type: '奇想天外エンド', title: '予想外が伝説になった', description: '型破りな発想が重なり、おとぎ話は誰も知らない結末へ進みました。', icon: '☄' };
   }
-  if (stats.wisdom >= 2 && hasAny(answerText, /仲直り|話し合|交渉|相談|和解|約束|交換|協力/)) {
-    return { type: '交渉エンド', title: 'みんなで結んだ約束', description: '知恵と言葉で相手と向き合い、争いのない結末を選びました。', icon: '✦' };
+  if (hasAny(answerText, /仲直り|話し合|交渉|相談|和解|約束|交換|協力|力を合わせ/)) {
+    return { type: '和解エンド', title: 'みんなで結んだ約束', description: '知恵と言葉で相手と向き合い、争いのない結末を選びました。', icon: '✦' };
   }
-  return { type: '王道エンド', title: '物語を導く勇者', description: '仲間と勇気を胸に、まっすぐ物語を結びました。', icon: '⚔' };
+  if ((counts.care || 0) >= 2) {
+    return { type: '思いやりエンド', title: 'やさしさがつないだ物語', description: '相手を気づかう言葉が少しずつ広がり、みんなが安心できる結末になりました。', icon: '❀' };
+  }
+  if ((counts.stealth || 0) >= 2) {
+    return { type: 'ひそやかエンド', title: '秘密の道のその先へ', description: '慎重に選んだ道が、静かで平和な結末へつながりました。', icon: '☾' };
+  }
+  if ((counts.bold || 0) >= 2) {
+    return { type: '冒険エンド', title: '勇気でひらいた新しい道', description: 'ためらわず踏み出した一歩が、次の冒険への扉をひらきました。', icon: '⚔' };
+  }
+  return { type: '王道エンド', title: '物語を導く勇者', description: 'あなたが選んだ言葉が道しるべとなり、物語は希望のある結末を迎えました。', icon: '✦' };
 }
 
 function render() {
   const story = activeStory();
   if (!story) return renderHome();
+  if (earlyEnding) return renderEarlyEnding(story);
   if (sceneIndex >= story.scenes.length) return renderComplete(story);
   return renderScene(story);
 }
@@ -175,6 +251,7 @@ function renderHeader(backLabel = '書庫へ戻る') {
 
 function renderHome() {
   activeStoryId = null;
+  earlyEnding = null;
   const cards = stories.map((story, index) => '<button class="story-card story-' + escapeHtml(story.id) + '" type="button" data-story="' + escapeHtml(story.id) + '">' +
     '<span class="story-card-art"><span class="story-number">0' + (index + 1) + '</span><span class="story-emblem" aria-hidden="true">' + escapeHtml(story.emblem) + '</span><span class="card-sparkle" aria-hidden="true">✦</span></span>' +
     '<span class="story-card-body"><span class="story-category">' + escapeHtml(story.category) + '</span><strong>' + escapeHtml(story.title) + '</strong><span class="story-subtitle">' + escapeHtml(story.subtitle) + '</span><span class="story-description">' + escapeHtml(story.description) + '</span><span class="story-card-bottom"><span>' + story.scenes.length + ' SCENES</span><span class="card-arrow" aria-hidden="true">→</span></span></span></button>').join('');
@@ -182,7 +259,7 @@ function renderHome() {
   app.innerHTML = '<div class="site-shell">' + renderHeader() +
     '<main class="home-main"><section class="hero"><div class="hero-copy"><p class="eyebrow"><span></span> YOUR WORDS, YOUR TALE <span></span></p><h1>物語のつづきを、<br><em>あなたの言葉で。</em></h1><p class="hero-description">おなじみのおとぎ話をひらいて、場面の言葉を書き換えよう。<br>入力した言葉から、物語の景色が変わります。</p></div><div class="hero-decoration" aria-hidden="true"><span class="moon"></span><span class="hill hill-back"></span><span class="hill hill-front"></span><span class="hero-book">✦</span></div></section>' +
     '<section class="library-section"><div class="section-heading"><div><p class="section-kicker">THE STORY BOOKS</p><h2>どの物語を旅する？</h2></div><span class="book-count">' + String(stories.length).padStart(2, '0') + '冊の物語</span></div><div class="story-grid">' + cards + '</div></section>' +
-    '<aside class="how-to"><span class="how-to-icon" aria-hidden="true">✎</span><p><strong>あそびかた</strong><span>（ ）に言葉を入れて進みます。書いた言葉は次の場面にも登場し、ステータスやエンディングも変化。好感度と相手の条件を満たすと恋愛エンドへ。迷ったら三択サンプルか「おまかせ」を使えます。</span></p><span class="how-to-step">えらぶ <b>→</b> 書き換える <b>→</b> 読み進める</span></aside></main>' +
+    '<aside class="how-to"><span class="how-to-icon" aria-hidden="true">✎</span><p><strong>あそびかた</strong><span>（ ）に言葉を入れて進みます。書いた言葉の雰囲気で次の場面や結末が変わります。迷ったら三択サンプルか「おまかせ」を使えます。</span></p><span class="how-to-step">えらぶ <b>→</b> 書き換える <b>→</b> 読み進める</span></aside></main>' +
     '<footer class="site-footer"><span>ページをめくれば、まだ知らない物語。</span><span>TALES REWRITTEN BY YOU</span></footer></div>';
 
   app.querySelectorAll('[data-story]').forEach((button) => {
@@ -196,11 +273,10 @@ function startStory(storyId) {
   sceneIndex = 0;
   storyAnswers = {};
   hasRewritten = false;
-  stats = initialStats();
-  partyMembers = [];
   rewriteHistory = [];
-  lastStatChanges = {};
   lastInputNotice = '';
+  earlyEnding = null;
+  aiGenerationNotice = '';
   render();
 }
 
@@ -223,26 +299,30 @@ function renderFieldHelpers(fields) {
 function renderScene(story) {
   const scene = story.scenes[sceneIndex];
   const progress = story.scenes.map((_item, index) => '<span class="progress-dot ' + (index < sceneIndex ? 'done' : index === sceneIndex ? 'current' : '') + '" aria-label="場面 ' + (index + 1) + '"></span>').join('');
+  const previousEntry = rewriteHistory[rewriteHistory.length - 1];
+  const sceneOpening = sceneIndex > 0 && previousEntry?.aiSceneText
+    ? escapeHtml(previousEntry.aiSceneText)
+    : renderContinuation(scene) + renderTemplate(scene.opening, storyAnswers);
+  const notices = [lastInputNotice, aiGenerationNotice].filter(Boolean).join(' ');
   const sceneContent = hasRewritten
     ? '<div class="rewritten-result"><span class="result-label">あなたのことば</span><p>' + renderTemplate(scene.passage, storyAnswers) + '</p><span class="result-sparkle" aria-hidden="true">✦</span></div>' +
-      '<div class="scene-reaction"><span>物語のつづき</span><p>' + renderTemplate(scene.reaction, storyAnswers) + '</p></div>' +
-      renderStatChanges(lastStatChanges) +
-      (lastInputNotice ? '<p class="input-fallback-notice" role="status">' + escapeHtml(lastInputNotice) + '</p>' : '') +
+      '<div class="scene-reaction"><span>物語のつづき</span><p>' + renderTemplate(scene.reaction, storyAnswers) + ' ' + renderTemplate(intentText[rewriteHistory[rewriteHistory.length - 1].intent], { place: scene.place }) + '</p></div>' +
+      (notices ? '<p class="input-fallback-notice" role="status">' + escapeHtml(notices) + '</p>' : '') +
       '<button class="primary-button" type="button" data-next>' + (sceneIndex + 1 === story.scenes.length ? '物語の結末へ' : '次の場面へ') + '<span aria-hidden="true">→</span></button>'
-    : '<form class="rewrite-form" id="rewrite-form"><p class="rewrite-instruction">（ ）に入る言葉を考えてみよう。好きな言葉を入力できます。</p><div class="sentence-editor">' + renderPassage(scene, storyAnswers) + '</div><div class="answer-helpers">' + renderFieldHelpers(scene.fields) + '</div><div class="rewrite-controls"><span>各欄40文字まで</span><button class="primary-button" type="submit">この言葉で物語をつづる<span aria-hidden="true">→</span></button></div></form>';
+    : '<form class="rewrite-form" id="rewrite-form"><p class="rewrite-instruction">（ ）に入る言葉を考えてみよう。好きな言葉を入力できます。</p><div class="sentence-editor">' + renderPassage(scene, storyAnswers) + '</div><div class="answer-helpers">' + renderFieldHelpers(scene.fields) + '</div><div class="rewrite-controls"><span>各欄40文字まで</span><button class="primary-button" type="submit">この言葉で物語をつづる<span aria-hidden="true">→</span></button></div><p class="generation-status" role="status" hidden>AIが続きを紡いでいます…</p></form>';
 
   app.innerHTML = '<div class="site-shell story-shell">' + renderHeader() + '<main class="story-main">' +
     '<div class="story-toolbar"><span class="story-label"><span aria-hidden="true">' + escapeHtml(story.emblem) + '</span> ' + escapeHtml(story.title) + '</span><span class="scene-count">SCENE ' + String(sceneIndex + 1).padStart(2, '0') + ' / ' + String(story.scenes.length).padStart(2, '0') + '</span></div>' +
-    '<div class="progress-track" aria-label="物語の進行">' + progress + '</div>' + renderStatusPanel() +
-    '<section class="scene-card"><div class="scene-art scene-art-' + escapeHtml(story.id) + '"><span class="scene-location">' + escapeHtml(scene.place) + '</span><span class="scene-emblem" aria-hidden="true">' + escapeHtml(story.emblem) + '</span><span class="scene-art-glow" aria-hidden="true"></span></div><div class="scene-content"><p class="scene-index">PAGE ' + String(sceneIndex + 1).padStart(2, '0') + '</p><h1>' + escapeHtml(scene.title) + '</h1><p class="scene-opening">' + renderTemplate(scene.opening, storyAnswers) + '</p>' + sceneContent + '</div></section>' +
-    '<div class="story-bottom"><span>✦ <span>この物語はあなたの言葉で変わっていきます。</span></span><button class="quiet-link" type="button" data-home>物語をえらび直す</button></div></main><footer class="site-footer"><span> ' + escapeHtml(story.title) + '</span><span>SCENE ' + String(sceneIndex + 1).padStart(2, '0') + '</span></footer></div>';
+    '<div class="progress-track" aria-label="物語の進行">' + progress + '</div>' +
+    '<section class="scene-card"><div class="scene-art scene-art-' + escapeHtml(story.id) + '"><span class="scene-location">' + escapeHtml(scene.place) + '</span><span class="scene-emblem" aria-hidden="true">' + escapeHtml(story.emblem) + '</span><span class="scene-art-glow" aria-hidden="true"></span></div><div class="scene-content"><p class="scene-index">PAGE ' + String(sceneIndex + 1).padStart(2, '0') + '</p><h1>' + escapeHtml(scene.title) + '</h1><p class="scene-opening">' + sceneOpening + '</p>' + sceneContent + '</div></section></main><footer class="site-footer"><span> ' + escapeHtml(story.title) + '</span><span>SCENE ' + String(sceneIndex + 1).padStart(2, '0') + '</span></footer></div>';
 
   app.querySelectorAll('[data-home]').forEach((button) => button.addEventListener('click', renderHome));
   bindSampleControls(scene.fields);
   const form = app.querySelector('#rewrite-form');
   if (form) {
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (form.dataset.pending === 'true') return;
       const values = {};
       const notices = new Set();
       const inputs = [...form.querySelectorAll('[data-answer-field]')];
@@ -253,7 +333,22 @@ function renderScene(story) {
         if (normalized.reason) notices.add(normalized.reason);
       });
       const nextAnswers = { ...storyAnswers, ...values };
-      lastStatChanges = changeStats(values, scene.fields);
+      const intent = classifyIntent(values);
+      const localEnding = findIntermediateEnding(values);
+      const submitButton = form.querySelector('[type="submit"]');
+      const generationStatus = form.querySelector('.generation-status');
+      form.dataset.pending = 'true';
+      form.setAttribute('aria-busy', 'true');
+      submitButton.disabled = true;
+      submitButton.textContent = '続きを生成中…';
+      generationStatus.hidden = false;
+      const generated = await requestStoryContinuation(story, scene, values, nextAnswers);
+      const aiEnding = generated?.isEnding ? {
+        type: 'AI途中エンド',
+        title: generated.endingTitle || '物語はここで幕を閉じました',
+        description: generated.endingReason || 'あなたの選択が物語を結末へ導きました。',
+        icon: '✦',
+      } : null;
       const noticeText = {
         empty: '空欄はサンプルの言葉で補いました。',
         long: '長文は40文字以内に整えました。',
@@ -261,15 +356,18 @@ function renderScene(story) {
         invalid: '読み取れない入力はサンプルに置き換えました。',
       };
       lastInputNotice = [...notices].map((reason) => noticeText[reason]).join(' ');
+      aiGenerationNotice = generated ? '' : 'AI生成を利用できないため、ローカルの物語で続けます。';
       rewriteHistory.push({
         title: scene.title,
         passage: fillTemplate(scene.passage, nextAnswers),
-        reaction: fillTemplate(scene.reaction, nextAnswers),
+        reaction: fillTemplate(scene.reaction, nextAnswers) + ' ' + fillTemplate(intentText[intent], { place: scene.place }),
+        aiSceneText: generated?.sceneText || '',
+        intent,
         answers: scene.fields.map((field) => ({ label: field.label, value: values[field.id] })),
-        changes: { ...lastStatChanges },
       });
       storyAnswers = nextAnswers;
       hasRewritten = true;
+      earlyEnding = localEnding || aiEnding;
       render();
     });
   }
@@ -278,8 +376,8 @@ function renderScene(story) {
     nextButton.addEventListener('click', () => {
       sceneIndex += 1;
       hasRewritten = false;
-      lastStatChanges = {};
       lastInputNotice = '';
+      aiGenerationNotice = '';
       render();
     });
   }
@@ -316,9 +414,15 @@ function bindSampleControls(fields) {
 
 function renderComplete(story) {
   const ending = determineEnding(story);
-  const summaries = rewriteHistory.map((entry, index) => '<article class="summary-entry"><div class="summary-number">' + String(index + 1).padStart(2, '0') + '</div><div class="summary-body"><p class="summary-location">SCENE ' + String(index + 1).padStart(2, '0') + '</p><h3>' + escapeHtml(entry.title) + '</h3><p class="summary-passage">' + escapeHtml(entry.passage) + '</p><p class="summary-reaction">' + escapeHtml(entry.reaction) + '</p><div class="summary-answers">' + entry.answers.map((answer) => '<span><small>' + escapeHtml(answer.label) + '</small><b>' + escapeHtml(answer.value) + '</b></span>').join('') + '</div>' + renderStatChanges(entry.changes) + '</div></article>').join('');
-  app.innerHTML = '<div class="site-shell story-shell">' + renderHeader('書庫へ戻る') + '<main class="ending-main"><section class="ending-hero"><div class="ending-emblem" aria-hidden="true">' + escapeHtml(ending.icon) + '</div><p class="eyebrow"><span></span> ' + escapeHtml(story.title) + ' · THE END <span></span></p><p class="ending-type">' + escapeHtml(ending.type) + '</p><h1>' + escapeHtml(ending.title) + '</h1><p class="ending-description">' + escapeHtml(ending.description) + '</p>' + renderStatusPanel() + '</section><section class="summary-section"><div class="summary-heading"><div><p class="section-kicker">YOUR REWRITTEN TALE</p><h2>今回の書き換えあらすじ</h2></div><span>' + rewriteHistory.length + ' SCENES</span></div><div class="summary-list">' + summaries + '</div></section><button class="primary-button ending-home" type="button" data-home>ほかの物語をえらぶ<span aria-hidden="true">→</span></button></main><footer class="site-footer"><span>ページをめくれば、まだ知らない物語。</span><span>' + escapeHtml(ending.type) + '</span></footer></div>';
+  const summaries = rewriteHistory.map((entry, index) => '<article class="summary-entry"><div class="summary-number">' + String(index + 1).padStart(2, '0') + '</div><div class="summary-body"><p class="summary-location">SCENE ' + String(index + 1).padStart(2, '0') + '</p><h3>' + escapeHtml(entry.title) + '</h3><p class="summary-passage">' + escapeHtml(entry.passage) + '</p><p class="summary-reaction">' + escapeHtml(entry.reaction) + '</p>' + (entry.aiSceneText ? '<p class="summary-ai-continuation"><strong>AIが紡いだ続き</strong>' + escapeHtml(entry.aiSceneText) + '</p>' : '') + '<div class="summary-answers">' + entry.answers.map((answer) => '<span><small>' + escapeHtml(answer.label) + '</small><b>' + escapeHtml(answer.value) + '</b></span>').join('') + '</div></div></article>').join('');
+  app.innerHTML = '<div class="site-shell story-shell">' + renderHeader('書庫へ戻る') + '<main class="ending-main"><section class="ending-hero"><div class="ending-emblem" aria-hidden="true">' + escapeHtml(ending.icon) + '</div><p class="eyebrow"><span></span> ' + escapeHtml(story.title) + ' · THE END <span></span></p><p class="ending-type">' + escapeHtml(ending.type) + '</p><h1>' + escapeHtml(ending.title) + '</h1><p class="ending-description">' + escapeHtml(ending.description) + '</p></section><section class="summary-section"><div class="summary-heading"><div><p class="section-kicker">YOUR REWRITTEN TALE</p><h2>今回の書き換えあらすじ</h2></div><span>' + rewriteHistory.length + ' SCENES</span></div><div class="summary-list">' + summaries + '</div></section><button class="primary-button ending-home" type="button" data-home>ほかの物語をえらぶ<span aria-hidden="true">→</span></button></main><footer class="site-footer"><span>ページをめくれば、まだ知らない物語。</span><span>' + escapeHtml(ending.type) + '</span></footer></div>';
   app.querySelectorAll('[data-home]').forEach((button) => button.addEventListener('click', renderHome));
+}
+
+function renderEarlyEnding(story) {
+  app.innerHTML = '<div class="site-shell story-shell">' + renderHeader('書庫へ戻る') + '<main class="early-ending-main"><div class="ending-emblem" aria-hidden="true">' + escapeHtml(earlyEnding.icon) + '</div><p class="eyebrow"><span></span> ' + escapeHtml(story.title) + ' · THE END <span></span></p><p class="ending-type">途中エンド · ' + escapeHtml(earlyEnding.type) + '</p><h1>' + escapeHtml(earlyEnding.title) + '</h1><p class="ending-description">' + escapeHtml(earlyEnding.description) + '</p><div class="ending-actions"><button class="primary-button" type="button" data-restart>最初からやり直す<span aria-hidden="true">↻</span></button><button class="secondary-ending-button" type="button" data-home>別の物語を選ぶ</button></div></main><footer class="site-footer"><span>' + escapeHtml(story.title) + '</span><span>' + escapeHtml(earlyEnding.type) + '</span></footer></div>';
+  app.querySelectorAll('[data-home]').forEach((button) => button.addEventListener('click', renderHome));
+  app.querySelector('[data-restart]').addEventListener('click', () => startStory(activeStoryId));
 }
 
 renderHome();

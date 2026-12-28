@@ -20,7 +20,7 @@ export const stories = [
       },
       {
         title: '桃から生まれた子', place: 'おじいさんとおばあさんの家',
-        opening: '{grandmaAction}おばあさんは{riverGift}を開けてみることにしました。中から元気な男の子が飛び出しました。',
+        opening: '川から運んだ{riverGift}のそばに、元気な男の子が現れました。ふたりは驚きながらも、その子をあたたかく迎えました。',
         passage: 'ふたりは男の子を{childName}と名づけ、{childQuality}と評判の子に育てました。',
         fields: [
           { id: 'childName', label: '男の子の名前', placeholder: '桃太郎', samples: ['桃太郎', 'ももすけ', 'きらり丸'] },
@@ -142,7 +142,7 @@ export const stories = [
       },
       {
         title: '森からの帰り道', place: '森の出口',
-        opening: '{waitingPerson}と{delivery}を楽しんだ赤ずきんは、日が暮れる前に帰ることにしました。',
+        opening: '{delivery}を渡した{waitingPerson}に見送られ、赤ずきんは日が暮れる前に帰ることにしました。',
         passage: '帰り道で{foundThing}を見つけた赤ずきんは、{promise}と約束して家へ帰りました。',
         fields: [
           { id: 'foundThing', label: '帰り道で見つけたもの', placeholder: '色とりどりの花', samples: ['色とりどりの花', '森の小道', '落としものの鈴'] },
