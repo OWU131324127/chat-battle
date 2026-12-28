@@ -35,6 +35,15 @@ Node.js Web Serviceとして、Build Commandは `npm ci`、Start Commandは `npm
 
 ## AI続き生成
 
-RenderのEnvironmentに `OPENAI_API_KEY` を設定すると、各入力後に `https://api.openai.com/v1/responses` で短い続きまたは途中エンドを生成します。サーバーが読むキー名は `OPENAI_API_KEY` です（`OPENAI_KEY` など別名は読みません）。モデルを変更する場合は `OPENAI_MODEL` を設定できます（既定値: `gpt-6.3-astra`）。
+`server.js` が参照する環境変数と用途:
 
-APIキー未設定・APIエラー・16秒のタイムアウト時は、入力内容を引き継ぐローカルの続きで遊べます。ローカル継続の次の場面では固定の昔話本文・反応を使わず、入力欄の選択をもとに進みます。失敗時はRenderのLogsに `story_generation_failed` と理由（キー未設定、上流HTTPエラー、タイムアウト、API/生成JSONの解析失敗など）が記録されます。キーはRenderのサーバー側環境変数だけに保存してください。
+- `PORT`: Expressの待受ポート（既定値: `3000`）
+- `OPENAI_API_KEY`: Responses APIのBearerキー。RenderのサービスEnvironmentに設定します。`OPENAI_KEY` など別名は読みません
+- `OPENAI_MODEL`: 生成モデル（既定値: `gpt-6.3-astra`）
+- `NODE_ENV`: `development` のときだけ失敗診断をAPIレスポンスと画面に含めます
+
+AI生成は `POST https://api.openai.com/v1/responses` を呼び出します。サーバー起動時の `story_generation_config` ログにはキーの値を出さず、キーが設定されているか、実際に選ばれたモデル名を記録します。
+
+APIキー未設定・APIエラー・16秒のタイムアウト時は、入力内容を引き継ぐローカルの続きで遊べます。RenderのLogsで `story_generation_failed` を確認すると、HTTPステータス（401/403/404/429など）、APIエラーコード、タイムアウト、応答JSON・生成JSONの解析失敗を切り分けられます。ログに `apiKeyConfigured: false` が出る場合はRenderのサービスEnvironmentに `OPENAI_API_KEY` を設定してください。
+
+ローカルで `npm run dev` を使うと、フォールバックの表示に診断理由とHTTPステータス・エラーコード・モデル名が追加されます。診断情報を返すのは `NODE_ENV=development` のときだけです。本番のAPIレスポンスや画面には診断理由を含めず、APIキーも返しません。キーはRenderのサーバー側環境変数だけに保存してください。

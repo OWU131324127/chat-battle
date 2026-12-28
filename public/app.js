@@ -95,25 +95,54 @@ async function requestStoryContinuation(story, scene, values, nextAnswers, passa
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       console.warn('[story-generation] API request failed', { status: response.status, error: error.error || 'unknown' });
-      return null;
+      return { generated: null, diagnostic: formatGenerationDiagnostic(error.diagnostic) };
     }
     const data = await response.json();
-    if (typeof data.sceneText !== 'string' || !data.sceneText.trim() || typeof data.isEnding !== 'boolean') return null;
-    if (data.isEnding && (typeof data.endingTitle !== 'string' || typeof data.endingReason !== 'string')) return null;
+    if (typeof data.sceneText !== 'string' || !data.sceneText.trim() || typeof data.isEnding !== 'boolean') {
+      return { generated: null, diagnostic: '' };
+    }
+    if (data.isEnding && (typeof data.endingTitle !== 'string' || typeof data.endingReason !== 'string')) {
+      return { generated: null, diagnostic: '' };
+    }
     return {
-      sceneText: Array.from(data.sceneText.trim()).slice(0, 110).join(''),
-      isEnding: data.isEnding,
-      endingTitle: typeof data.endingTitle === 'string' ? Array.from(data.endingTitle.trim()).slice(0, 48).join('') : '',
-      endingReason: typeof data.endingReason === 'string' ? Array.from(data.endingReason.trim()).slice(0, 110).join('') : '',
+      generated: {
+        sceneText: Array.from(data.sceneText.trim()).slice(0, 110).join(''),
+        isEnding: data.isEnding,
+        endingTitle: typeof data.endingTitle === 'string' ? Array.from(data.endingTitle.trim()).slice(0, 48).join('') : '',
+        endingReason: typeof data.endingReason === 'string' ? Array.from(data.endingReason.trim()).slice(0, 110).join('') : '',
+      },
+      diagnostic: '',
     };
   } catch (error) {
     console.warn('[story-generation] Request did not complete', {
       reason: error?.name === 'AbortError' ? 'browser_timeout' : 'network_error',
     });
-    return null;
+    return { generated: null, diagnostic: '' };
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+function formatGenerationDiagnostic(diagnostic) {
+  if (!diagnostic || typeof diagnostic !== 'object' || typeof diagnostic.reason !== 'string') return '';
+  const reasons = {
+    missing_api_key: 'OPENAI_API_KEY が未設定',
+    invalid_story_input: '送信データが不正',
+    upstream_http_error: 'OpenAI API のHTTPエラー',
+    upstream_incomplete: 'API応答が未完了',
+    empty_output: 'API応答に生成テキストがない',
+    invalid_structured_output: '生成内容の形式または安全性が不正',
+    timeout: 'サーバー側タイムアウト',
+    invalid_upstream_json: 'API応答JSONの解析失敗',
+    invalid_structured_json: '生成JSONの解析失敗',
+    network_or_processing_error: 'サーバー処理エラー',
+  };
+  const parts = [reasons[diagnostic.reason] || diagnostic.reason];
+  if (Number.isInteger(diagnostic.httpStatus)) parts.push('HTTP ' + diagnostic.httpStatus);
+  if (typeof diagnostic.code === 'string' && /^[\w.-]{1,80}$/.test(diagnostic.code)) parts.push(diagnostic.code);
+  if (typeof diagnostic.stage === 'string' && /^[\w.-]{1,80}$/.test(diagnostic.stage)) parts.push('stage=' + diagnostic.stage);
+  if (typeof diagnostic.model === 'string' && diagnostic.model.length <= 100) parts.push('model=' + diagnostic.model);
+  return '（開発診断: ' + parts.join(' / ') + '）';
 }
 
 function findIntermediateEnding(values) {
@@ -391,7 +420,8 @@ function renderScene(story) {
       submitButton.disabled = true;
       submitButton.textContent = '続きを生成中…';
       generationStatus.hidden = false;
-      const generated = await requestStoryContinuation(story, scene, values, nextAnswers, passage, sceneOpeningText, localBranch);
+      const generationResult = await requestStoryContinuation(story, scene, values, nextAnswers, passage, sceneOpeningText, localBranch);
+      const generated = generationResult.generated;
       if (!generated) storyDiverged = true;
       const sceneText = generated?.sceneText || createLocalContinuation(scene.fields.map((field) => ({
         label: field.label,
@@ -410,7 +440,7 @@ function renderScene(story) {
         invalid: '読み取れない入力はサンプルに置き換えました。',
       };
       lastInputNotice = [...notices].map((reason) => noticeText[reason]).join(' ');
-      aiGenerationNotice = generated ? '' : 'AI生成を利用できないため、ローカルの物語で続けます。';
+      aiGenerationNotice = generated ? '' : 'AI生成を利用できないため、ローカルの物語で続けます。' + (generationResult.diagnostic ? ' ' + generationResult.diagnostic : '');
       rewriteHistory.push({
         title: storyDiverged ? '思いがけない展開' : scene.title,
         passage: fillTemplate(passage, nextAnswers),
